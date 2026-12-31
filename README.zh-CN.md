@@ -158,7 +158,13 @@ agy plugin uninstall sidelingo
 用 Rust 和 [Tauri 2](https://tauri.app) 写成，界面是普通的 HTML、CSS 和 JavaScript，用系统自带的网页引擎显示。
 
 ```bash
-cargo test --manifest-path src-tauri/Cargo.toml && node --test tools/languages.test.mjs
+cargo test --manifest-path src-tauri/Cargo.toml && node --test tools/*.test.mjs
+```
+
+第一次推送前，先打开隐私检查。它会拦下带有密钥、邮箱等隐私内容的推送：
+
+```bash
+cp tools/pre-push .git/hooks/
 ```
 
 内置的服务商、地址和模型名来自 [models.dev](https://models.dev)，语音模型来自 OpenRouter 的公开列表。发布前运行一次，更新到最新：

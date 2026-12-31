@@ -158,7 +158,13 @@ Then delete `SideLingo.app` and `~/Library/Application Support/SideLingo`. If yo
 Built with Rust and [Tauri 2](https://tauri.app). The interface is plain HTML, CSS and JavaScript in the system's own web view.
 
 ```bash
-cargo test --manifest-path src-tauri/Cargo.toml && node --test tools/languages.test.mjs
+cargo test --manifest-path src-tauri/Cargo.toml && node --test tools/*.test.mjs
+```
+
+Before your first push, turn on the check that stops keys, email addresses and other private things from being published:
+
+```bash
+cp tools/pre-push .git/hooks/
 ```
 
 Providers and their models come from [models.dev](https://models.dev), speech models from OpenRouter's public list. Refresh them before a release:
