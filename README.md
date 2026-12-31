@@ -7,9 +7,7 @@
 
 <p align="center"><b>You talk to your coding agent all day anyway. Might as well pick up a language.</b></p>
 
-[![A question typed to a coding agent is repeated on a card in French, Spanish, German, Italian and Korean](docs/film.gif)](docs/film.mp4?raw=true)
-
-<p align="center"><a href="docs/film.mp4?raw=true">Download the film with sound (26 seconds, 6 MB)</a></p>
+https://github.com/user-attachments/assets/26006ea8-f772-4099-88f3-2e75c9aa7d18
 
 Ask Claude Code, Codex or Google Antigravity (AGY) something, the way you always do. A little pair of eyes at the edge of your screen says the same thing in the language you're learning, out loud. Your agent never notices.
 
