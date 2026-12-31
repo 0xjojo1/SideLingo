@@ -402,6 +402,7 @@ mod tests {
         computer.agents(&heard.iter().copied().collect()).iter().map(|found| (found.id, found.state)).collect()
     }
 
+    #[cfg(target_os = "macos")]
     const TRUSTED: &str =
         "[hooks.state.\"sidelingo@sidelingo:hooks/hooks.json:user_prompt_submit:0:0\"]\ntrusted_hash = \"sha256:1\"\n";
 
