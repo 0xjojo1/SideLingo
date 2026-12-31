@@ -13,8 +13,6 @@
 
 Ask Claude Code, Codex or Google Antigravity (AGY) something, the way you always do. A little pair of eyes at the edge of your screen says the same thing in the language you're learning, out loud. Your agent never notices.
 
-![A card being read aloud, the saved sentences, and the settings](docs/screenshot.png)
-
 No lessons, no streaks. Just the things you were going to say anyway.
 
 - **14 languages** to learn or to ask in, and an interface in 5.
