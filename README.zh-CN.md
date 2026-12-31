@@ -114,3 +114,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ## Windows
 
 代码按 Windows 写了对应部分，但还没有在 Windows 上编译或运行过。Hook 里写的是 Mac 的程序路径，在 Windows 上要改。
+
+## 许可证
+
+[MIT](LICENSE)。内置的字体和服务商数据各有自己的许可，见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。

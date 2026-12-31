@@ -126,6 +126,6 @@ node tools/providers.mjs
 
 The code has the parts Windows needs, but nobody has compiled or run it there yet. The hook points to the Mac app and has to be changed.
 
-## Credits
+## License
 
-See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+[MIT](LICENSE). The bundled font and provider data have their own licenses, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
