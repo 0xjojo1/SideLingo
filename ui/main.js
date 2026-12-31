@@ -514,6 +514,38 @@ const speech = serviceForm('speech', SPEECH,
     await voice.playFile(file);
   });
 
+const azureHost = /^https:\/\/([a-z0-9]+)\.tts\.speech\.microsoft\.com\/?$/i;
+function azureUrl(region) {
+  return `https://${region.trim().toLowerCase()}.tts.speech.microsoft.com`;
+}
+function showSpeechRegion() {
+  const form = $('speech'), azure = form.elements.provider.value === 'azure';
+  $('speech-region').hidden = !azure;
+  form.elements.url.readOnly = azure;
+  if (!azure) return;
+  const fromUrl = form.elements.url.value.match(azureHost)?.[1];
+  form.elements.region.value = fromUrl || settings.speech_region || 'eastus';
+  if (/^[a-z0-9]{2,32}$/.test(form.elements.region.value.trim().toLowerCase())) {
+    form.elements.url.value = azureUrl(form.elements.region.value);
+  }
+}
+$('speech').elements.provider.addEventListener('change', showSpeechRegion);
+$('speech').elements.region.addEventListener('input', () => {
+  if ($('speech').elements.provider.value !== 'azure') return;
+  const region = $('speech').elements.region.value.trim().toLowerCase();
+  if (!/^[a-z0-9]{2,32}$/.test(region)) return;
+  $('speech').elements.url.value = azureUrl(region);
+  $('speech').elements.url.dispatchEvent(new Event('change'));
+});
+$('speech').addEventListener('submit', () => {
+  if ($('speech').elements.provider.value === 'azure') showSpeechRegion();
+}, true);
+const fillSpeech = speech.fill;
+speech.fill = () => {
+  fillSpeech();
+  showSpeechRegion();
+};
+
 async function pickModel() {
   if (!(await invoke('pick_model'))) return;
   settings = await invoke('get_settings');

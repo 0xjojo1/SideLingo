@@ -86,7 +86,7 @@ agy plugin install ./plugin
 
 - **系统声音**：不用装东西。如果电脑里没有这种语言的声音，就只显示句子，不朗读。在 Mac 的系统设置里装了新声音后，会出现在这里。
 - **本机模型**：AI 语音，不联网。需要 llama.cpp 和下面的文件。学日、俄、阿、越、泰语时，还要在“音色”里选一个，可以先点**试听**。
-- **自己的 API**：跟在线翻译一样，选服务商，填密钥，点**测试并启用**。
+- **自己的 API**：跟在线翻译一样，选服务商，填密钥，点**测试并启用**。列表最前面是 Microsoft Azure 和 Google Cloud TTS。Azure 还要填语音资源所在区域（例如 `eastus`）。Google Cloud TTS 使用已启用 Text-to-Speech API 的项目密钥。后面仍是硅基流动、阶跃星辰和 OpenRouter。
 
 <details>
 <summary>声音文件和存放位置</summary>
@@ -163,7 +163,7 @@ cargo test --manifest-path src-tauri/Cargo.toml && node --test tools/*.test.mjs
 cp tools/pre-push .git/hooks/
 ```
 
-内置的服务商、地址和模型名来自 [models.dev](https://models.dev)，语音模型来自 OpenRouter 的公开列表。发布前运行一次，更新到最新：
+内置的服务商、地址和模型名来自 [models.dev](https://models.dev)。语音服务最前面是 Microsoft Azure 和 Google Cloud TTS，然后是硅基流动、阶跃星辰，以及 OpenRouter 的公开列表。发布前运行一次，更新到最新：
 
 ```bash
 node tools/providers.mjs

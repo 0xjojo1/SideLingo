@@ -86,7 +86,7 @@ Settings › Voice has three to choose from, plus a slow reading speed:
 
 - **System** works right away. If your computer has no voice for your language, you'll see the sentence but not hear it. Voices you add in your Mac's settings show up here.
 - **On this computer** uses AI voices without the internet. It needs llama.cpp and the files below. For Japanese, Russian, Arabic, Vietnamese and Thai, also pick a voice from the list. Press **Listen** to try it first.
-- **My own API** works like the online translator: provider, key, **Test and turn on**.
+- **My own API** works like the online translator: provider, key, **Test and turn on**. Microsoft Azure and Google Cloud TTS are listed first. Azure also needs the Speech resource region (for example `eastus`). Google Cloud TTS uses an API key from a project with the Text-to-Speech API enabled. The other built-in choices are 硅基流动, 阶跃星辰 and OpenRouter.
 
 <details>
 <summary>Voice files and where they go</summary>
@@ -163,7 +163,7 @@ Before your first push, turn on the check that stops keys, email addresses and o
 cp tools/pre-push .git/hooks/
 ```
 
-Providers and their models come from [models.dev](https://models.dev), speech models from OpenRouter's public list. Refresh them before a release:
+Providers and their models come from [models.dev](https://models.dev). Speech lists Microsoft Azure and Google Cloud TTS first, then 硅基流动, 阶跃星辰 and OpenRouter's public list. Refresh them before a release:
 
 ```bash
 node tools/providers.mjs

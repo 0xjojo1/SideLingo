@@ -45,6 +45,7 @@ const TEXT = {
   borrowedVoiceNote: ['AI 语音没有这种语言的母语音色。列表里的外国音色也能说，但可能带口音，先试听再决定。', 'AI 語音沒有這種語言的母語音色。列表裡的外國音色也能說，但可能帶口音，先試聽再決定。', 'There is no native AI voice for this language. The foreign voices listed can speak it, maybe with an accent. Listen before you choose.', 'この言語には母語話者の AI 音声がありません。一覧の外国の声でも話せますが、なまりがあるかもしれません。聞いてから選んでください。', '이 언어에는 원어민 AI 음성이 없습니다. 목록의 외국 음성도 말할 수 있지만 억양이 있을 수 있으니 들어 보고 고르세요.'],
   localVoiceMissing: ['这种语言还没有本机 AI 语音，会先用系统声音。', '這種語言還沒有本機 AI 語音，會先用系統聲音。', 'There is no on-device AI voice for this language yet, so the system voice is used.', 'この言語の AI 音声はまだ入っていないため、システムの音声を使います。', '이 언어의 AI 음성이 아직 없어 시스템 음성을 사용합니다.'],
   speechNote: ['启用后，要朗读的句子会发到这个地址。你的提问原文不会发给它。', '啟用後，要朗讀的句子會傳到這個位址。你的提問原文不會傳給它。', 'Once on, the sentences to read are sent to this address. Your original question is not.', '有効にすると、読み上げる文がこのアドレスに送られます。元の質問は送りません。', '켜면 읽을 문장이 이 주소로 전송됩니다. 원래 질문은 보내지 않습니다.'],
+  speechRegion: ['Azure 区域', 'Azure 區域', 'Azure region', 'Azure のリージョン', 'Azure 지역'],
   fellBack: ['这次改用了系统声音，因为：', '這次改用了系統聲音，因為：', 'The system voice was used, because: ', 'システムの音声を使いました。理由：', '시스템 음성을 사용했습니다. 이유: '],
   female: ['女声', '女聲', 'female', '女性', '여성'],
   male: ['男声', '男聲', 'male', '男性', '남성'],
