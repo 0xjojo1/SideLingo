@@ -1,5 +1,6 @@
 // Reads sentences aloud with the system's voices, an on-device model or an online service.
 import { onlineVoice } from './online-voices.js';
+import { boost } from './sound.js';
 
 const { invoke } = window.__TAURI__.core;
 
@@ -17,7 +18,7 @@ export const SAMPLES = {
 speechSynthesis.getVoices(); // the list loads late, so ask now in case it has to step in
 // Not an <audio> element: macOS pauses those halfway when another app touches the sound.
 const output = new AudioContext();
-let playing;
+let playing, sleeping;
 const made = new Map(); // sounds already made, so a replay is instant and costs nothing
 let current = 0; // changes whenever something starts or stops, so late events are ignored
 let localVoices = {}; // by language, once asked
@@ -62,8 +63,8 @@ async function make(text, lang, settings) {
 async function measure(file) {
   const buffer = await output.decodeAudioData(file);
   const wave = buffer.getChannelData(0), loud = (sample) => Math.abs(sample) > 0.02;
-  const from = wave.findIndex(loud), to = wave.findLastIndex(loud);
-  return { buffer, from: Math.max(from, 0) / buffer.sampleRate, to: (to < 0 ? wave.length : to) / buffer.sampleRate };
+  const from = Math.max(wave.findIndex(loud), 0), last = wave.findLastIndex(loud), to = last < 0 ? wave.length : last;
+  return { buffer, from: from / buffer.sampleRate, to: to / buffer.sampleRate, volume: boost(wave.subarray(from, to)) };
 }
 
 // The model on this computer is loaded for the language being learned. An older sentence may be in another one.
@@ -76,6 +77,7 @@ export function prepare(text, lang, settings) {
 
 function halt() {
   current++;
+  clearTimeout(sleeping); // or the next sound is cut off when it is ready just as the output goes to sleep
   speechSynthesis.cancel();
   playing?.stop();
   playing = undefined;
@@ -84,7 +86,7 @@ function halt() {
 export function stop() {
   halt();
   // Lets headphones sleep. Not between two sentences, waking them up takes most of a second.
-  setTimeout(() => playing || output.suspend(), 1000);
+  sleeping = setTimeout(() => output.suspend(), 1000);
 }
 
 /** `follow` gets the position in the text, `done` gets the failure if another voice had to step in. */
@@ -111,7 +113,9 @@ async function play(sound, length, follow = () => {}, done = () => {}) {
   if (mine !== current) return;
   const source = playing = output.createBufferSource();
   source.buffer = sound.buffer;
-  source.connect(output.destination);
+  const volume = output.createGain();
+  volume.gain.value = sound.volume;
+  source.connect(volume).connect(output.destination);
   source.onended = () => mine === current && done();
   const start = output.currentTime + (output.outputLatency || 0);
   source.start();
