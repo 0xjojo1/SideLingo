@@ -119,20 +119,64 @@ pub async fn speak(
     voice: &str,
     text: &str,
 ) -> Result<Vec<u8>, Failure> {
-    let mut body = json!({"model": endpoint.model, "input": text, "voice": voice});
-    // Our own server only makes wav. The others stream wav with a broken length.
-    if settings.voice_engine == "local" {
-        body["lang"] = settings.target.as_str().into();
+    let slow = settings.speed == "slow";
+    let sound = if crate::speech::is_azure(&endpoint.url) {
+        speak_azure(http, endpoint, voice, text, &settings.target, slow).await?
+    } else if crate::speech::is_google(&endpoint.url) {
+        speak_google(http, endpoint, voice, text, &settings.target, slow).await?
     } else {
-        body["response_format"] = "mp3".into();
-    }
-    if settings.speed == "slow" {
-        body["speed"] = 0.75.into();
-    }
-    let sound = post(http, endpoint, "audio/speech", &body).await?;
-    let sound = sound.bytes().await.map_err(|_| Failure::Unreachable)?;
-    let is_sound = sound.starts_with(b"RIFF") || sound.starts_with(b"ID3") || matches!(sound[..], [0xff, second, ..] if second >= 0xe0);
-    if is_sound { Ok(sound.into()) } else { Err(Failure::NoSound) }
+        let mut body = json!({"model": endpoint.model, "input": text, "voice": voice});
+        // Our own server only makes wav. The others stream wav with a broken length.
+        if settings.voice_engine == "local" {
+            body["lang"] = settings.target.as_str().into();
+        } else {
+            body["response_format"] = "mp3".into();
+        }
+        if slow {
+            body["speed"] = 0.75.into();
+        }
+        post(http, endpoint, "audio/speech", &body).await?.bytes().await.map_err(|_| Failure::Unreachable)?.into()
+    };
+    let is_sound = !sound.is_empty() && (sound.starts_with(b"RIFF") || sound.starts_with(b"ID3") || matches!(sound[..], [0xff, second, ..] if second >= 0xe0));
+    if is_sound { Ok(sound) } else { Err(Failure::NoSound) }
+}
+
+async fn speak_azure(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    voice: &str,
+    text: &str,
+    target: &str,
+    slow: bool,
+) -> Result<Vec<u8>, Failure> {
+    let ssml = crate::speech::azure_ssml(voice, text, target, slow);
+    let request = http
+        .post(address(&endpoint.url, "cognitiveservices/v1")?)
+        .header(crate::speech::AZURE_KEY_HEADER, &endpoint.key)
+        .header("Content-Type", "application/ssml+xml")
+        .header("X-Microsoft-OutputFormat", crate::speech::AZURE_OUTPUT)
+        .header("User-Agent", "SideLingo")
+        .body(ssml)
+        .timeout(Duration::from_secs(20));
+    checked(request.send().await.map_err(|_| Failure::Unreachable)?)?.bytes().await.map(|sound| sound.into()).map_err(|_| Failure::Unreachable)
+}
+
+async fn speak_google(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    voice: &str,
+    text: &str,
+    target: &str,
+    slow: bool,
+) -> Result<Vec<u8>, Failure> {
+    let body = crate::speech::google_body(voice, text, target, slow);
+    let request = http
+        .post(address(&endpoint.url, "v1/text:synthesize")?)
+        .header(crate::speech::GOOGLE_KEY_HEADER, &endpoint.key)
+        .json(&body)
+        .timeout(Duration::from_secs(20));
+    let answer: Value = checked(request.send().await.map_err(|_| Failure::Unreachable)?)?.json().await.map_err(|_| Failure::BadAnswer)?;
+    crate::speech::google_audio(&answer)
 }
 
 async fn post(
@@ -145,10 +189,13 @@ async fn post(
     if !endpoint.key.is_empty() {
         request = request.bearer_auth(&endpoint.key);
     }
-    let answer = request.send().await.map_err(|_| Failure::Unreachable)?;
+    checked(request.send().await.map_err(|_| Failure::Unreachable)?)
+}
+
+fn checked(answer: reqwest::Response) -> Result<reqwest::Response, Failure> {
     match answer.status().as_u16() {
         200..=299 => Ok(answer),
-        400 | 422 => Err(Failure::Refused),
+        400 | 415 | 422 => Err(Failure::Refused),
         401 | 403 => Err(Failure::KeyRejected),
         404 => Err(Failure::NotFound),
         402 | 429 => Err(Failure::OutOfQuota),
@@ -218,5 +265,13 @@ mod tests {
         assert_eq!(chat("http://api.example.com/v1"), Err(Failure::InsecureUrl));
         assert_eq!(chat("http://localhost.evil.com/v1"), Err(Failure::InsecureUrl));
         assert_eq!(chat("not a url"), Err(Failure::NotFound));
+        assert_eq!(
+            address("https://eastus.tts.speech.microsoft.com", "cognitiveservices/v1").map(String::from).unwrap(),
+            "https://eastus.tts.speech.microsoft.com/cognitiveservices/v1"
+        );
+        assert_eq!(
+            address("https://texttospeech.googleapis.com", "v1/text:synthesize").map(String::from).unwrap(),
+            "https://texttospeech.googleapis.com/v1/text:synthesize"
+        );
     }
 }

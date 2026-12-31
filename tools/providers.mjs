@@ -69,10 +69,15 @@ const out = Object.entries(PROVIDERS).map(([id, ours]) => {
   return { id, name: ours.name ?? listed.name, url, models: [...small.slice(0, 8), ...rest.slice(0, 6)].map((model) => ({ id: model.id, quick: quick(model) })) };
 });
 
-// Speech services that follow OpenAI's /audio/speech and can send mp3.
+// Speech services. Azure and Google Cloud come first: they are the usual cloud voices.
+// The others follow OpenAI's /audio/speech and can send mp3.
 // OpenAI itself is missing on purpose: its speech models stop on 6 January 2027.
+const AZURE_VOICES = ['zh-CN-XiaoxiaoNeural', 'zh-CN-YunxiNeural', 'zh-TW-HsiaoChenNeural', 'zh-TW-YunJheNeural', 'en-US-JennyNeural', 'en-US-GuyNeural', 'en-GB-SoniaNeural', 'ja-JP-NanamiNeural', 'ja-JP-KeitaNeural', 'ko-KR-SunHiNeural', 'ko-KR-InJoonNeural', 'fr-FR-DeniseNeural', 'fr-FR-HenriNeural', 'de-DE-KatjaNeural', 'de-DE-ConradNeural', 'es-ES-ElviraNeural', 'es-ES-AlvaroNeural', 'pt-BR-FranciscaNeural', 'pt-BR-AntonioNeural', 'it-IT-ElsaNeural', 'it-IT-DiegoNeural', 'ru-RU-SvetlanaNeural', 'ru-RU-DmitryNeural', 'ar-SA-ZariyahNeural', 'ar-SA-HamedNeural', 'vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural', 'th-TH-PremwadeeNeural', 'th-TH-NiwatNeural'];
+const GOOGLE_VOICES = ['cmn-CN-Wavenet-A', 'cmn-CN-Wavenet-B', 'cmn-TW-Wavenet-A', 'cmn-TW-Wavenet-B', 'en-US-Neural2-F', 'en-US-Neural2-D', 'ja-JP-Neural2-B', 'ja-JP-Neural2-C', 'ko-KR-Neural2-A', 'ko-KR-Neural2-C', 'fr-FR-Neural2-F', 'fr-FR-Neural2-G', 'de-DE-Neural2-G', 'de-DE-Neural2-H', 'es-ES-Neural2-A', 'es-ES-Neural2-F', 'pt-BR-Neural2-A', 'pt-BR-Neural2-B', 'it-IT-Neural2-A', 'it-IT-Neural2-F', 'ru-RU-Wavenet-A', 'ru-RU-Wavenet-B', 'ar-XA-Wavenet-A', 'ar-XA-Wavenet-B', 'vi-VN-Neural2-A', 'vi-VN-Neural2-D', 'th-TH-Neural2-C'];
 const COSY = 'FunAudioLLM/CosyVoice2-0.5B';
 const SPEECH = [
+  { id: 'azure', name: 'Microsoft Azure', url: 'https://eastus.tts.speech.microsoft.com', models: [{ id: 'neural', voices: AZURE_VOICES }] },
+  { id: 'google-tts', name: 'Google Cloud TTS', url: 'https://texttospeech.googleapis.com', models: [{ id: 'default', voices: GOOGLE_VOICES }] },
   { id: 'siliconflow-cn', name: '硅基流动', url: 'https://api.siliconflow.cn/v1', models: [
     { id: COSY, voices: ['anna', 'bella', 'claire', 'diana', 'alex', 'benjamin', 'charles', 'david'].map((voice) => `${COSY}:${voice}`) },
   ] },

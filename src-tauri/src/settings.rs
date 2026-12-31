@@ -28,6 +28,8 @@ pub struct Settings {
     pub speech_url: String,
     pub speech_model: String,
     pub speech_voice: String,
+    /// Azure Speech region, such as `eastus`. Other services leave this unused.
+    pub speech_region: String,
     pub top: f64,
 }
 
@@ -52,6 +54,7 @@ impl Default for Settings {
             speech_url: String::new(),
             speech_model: String::new(),
             speech_voice: String::new(),
+            speech_region: "eastus".into(),
             top: 170.0,
         }
     }

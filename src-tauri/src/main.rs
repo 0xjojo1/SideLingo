@@ -5,6 +5,7 @@ mod hook;
 mod local_model;
 mod question;
 mod settings;
+mod speech;
 mod translate;
 
 use favorites::Favorite;
@@ -274,7 +275,11 @@ async fn use_speech_api(
 ) -> Result<Response, Failure> {
     let state = app.state::<App>();
     let new_key = Some(key).filter(|key| !key.is_empty());
-    let endpoint = service(url, model, Map::new(), new_key.clone())?;
+    let mut endpoint = service(url, model, Map::new(), new_key.clone())?;
+    if speech::is_azure(&endpoint.url) {
+        let region = speech::azure_region_of(&endpoint.url).ok_or(Failure::NotFound)?;
+        endpoint.url = speech::azure_url(&region)?;
+    }
     let sample = Settings { voice_engine: "api".into(), ..state.settings() };
     let sound = speak(&state.http, &endpoint, &sample, voice.trim(), &text).await?;
     if let Some(key) = new_key {
@@ -283,9 +288,12 @@ async fn use_speech_api(
     {
         let mut settings = state.settings.lock().unwrap();
         settings.voice_engine = "api".into();
-        settings.speech_url = endpoint.url;
+        settings.speech_url = endpoint.url.clone();
         settings.speech_model = endpoint.model;
         settings.speech_voice = voice.trim().into();
+        if let Some(region) = speech::azure_region_of(&endpoint.url) {
+            settings.speech_region = region;
+        }
         let _ = settings.save();
     }
     refresh_model(&app).await;
