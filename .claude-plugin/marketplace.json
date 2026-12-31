@@ -1,0 +1,13 @@
+{
+  "name": "sidelingo",
+  "owner": {
+    "name": "SideLingo"
+  },
+  "plugins": [
+    {
+      "name": "sidelingo",
+      "source": "./plugin",
+      "description": "Sends your question to the SideLingo app on this computer, which teaches you to say it in another language."
+    }
+  ]
+}

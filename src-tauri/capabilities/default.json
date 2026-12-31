@@ -1,0 +1,1 @@
+{ "identifier": "default", "windows": ["side"], "permissions": ["core:event:default"] }

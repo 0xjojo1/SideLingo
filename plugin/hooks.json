@@ -1,0 +1,11 @@
+{
+  "sidelingo": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "/Applications/SideLingo.app/Contents/MacOS/sidelingo hook antigravity 2>/dev/null || echo '{}'",
+        "timeout": 5
+      }
+    ]
+  }
+}

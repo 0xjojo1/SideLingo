@@ -1,0 +1,566 @@
+import { PROVIDERS, SPEECH } from './providers.js';
+import { UI_LANGUAGES, languageName, say as text, uiLanguage } from './strings.js';
+import * as voice from './voice.js';
+
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const $ = (id) => document.getElementById(id);
+const all = (selector) => document.querySelectorAll(selector);
+const [side, eyes] = [$('side'), $('eyes')];
+
+const REST = 5000;
+
+let settings = await invoke('get_settings');
+let view = 'idle';
+let near = false;
+let card = null; // { source, lines, lang, id }, with an id once saved
+let favorites = await invoke('get_favorites').catch(() => null); // null when the file is damaged
+let tab = 'language';
+// The pages shown, which may not be switched on yet.
+let engine = settings.engine;
+let voiceEngine = settings.voice_engine;
+let spoken = null; // the word being spoken
+let sounding = null; // the button outside the card that is reading something aloud
+let resting;
+
+const ui = () => uiLanguage(settings.ui);
+const t = (key) => text(key, ui());
+
+// ---- The shape ----
+
+function go(next) {
+  if (['read', 'settings', 'favorites'].includes(view) && next !== view) hush();
+  if ((view === 'settings') !== (next === 'settings')) invoke('accept_typing', { on: next === 'settings' });
+  if (view === 'settings' && next !== 'settings' && settings.native_voice === false) invoke('ready'); // frees a speech model that was only being tried
+  view = next;
+  document.body.dataset.view = next;
+  if (next === 'settings') openTab('language');
+  if (next === 'favorites') drawFavorites();
+  draw();
+  settle();
+  rest();
+}
+
+/** Keeps an open shape on the screen when its resting place is low. */
+function settle() {
+  const section = $(view);
+  const height = section ? section.offsetHeight : 60;
+  const top = Math.max(0, Math.min(settings.top, innerHeight - height - 8));
+  side.style.setProperty('--top', `${top}px`);
+}
+
+function reportShape() {
+  const box = side.getBoundingClientRect();
+  invoke('set_shape', { shape: [box.left, box.top, box.right, box.bottom] });
+}
+
+/** Goes back to the edge by itself, unless the pointer is on it or it is still reading. */
+function rest() {
+  clearTimeout(resting);
+  if (near || spoken || !['read', 'menu'].includes(view)) return;
+  const time = view === 'read' ? Math.max(REST, card.lines.join('').length * 70) : REST;
+  resting = setTimeout(() => go('idle'), time);
+}
+
+function look(x, y, blink) {
+  eyes.querySelector('g').style.transform = `translate(${x}px, ${y}px) scaleY(${blink ? 0.12 : 1})`;
+}
+
+function gaze() {
+  if (view === 'think') return [-4, -2];
+  if (view === 'settings') return [-4, 1.5];
+  if (view === 'idle') return near ? [-3, 0] : [0, 0];
+  if (!spoken) return [0, 0];
+  const lines = $('lines').getBoundingClientRect(), word = spoken.getBoundingClientRect();
+  return [-6 + (4 * (word.left - lines.left)) / lines.width, -3 + (word.top - lines.top) / 14];
+}
+
+function draw() {
+  side.classList.toggle('near', near);
+  side.classList.toggle('asleep', settings.paused || view === 'problem' || document.activeElement?.type === 'password');
+  look(...gaze());
+  drawSound($('replay'), spoken ? 'playing' : '');
+  const label = view === 'idle' ? (card && !settings.paused ? 'last' : 'menu') : ['menu', 'settings'].includes(view) ? 'fold' : 'menu';
+  eyes.setAttribute('aria-label', t(label));
+}
+
+setInterval(() => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  look(...gaze(), true);
+  setTimeout(() => look(...gaze()), 130);
+}, 3800);
+
+eyes.onclick = () => {
+  if (view === 'idle') go(card && !settings.paused ? 'read' : 'menu');
+  else go(['menu', 'settings'].includes(view) ? 'idle' : 'menu');
+};
+
+// A right click opens the menu from anywhere, so quitting is never far. In a text field it offers Paste.
+side.oncontextmenu = (event) => {
+  if (event.target.matches('input')) return;
+  event.preventDefault();
+  if (view !== 'menu') go('menu');
+};
+
+// Dragging the eyes moves the whole shape along the edge.
+eyes.onpointerdown = (down) => {
+  if (down.button) return;
+  const from = side.offsetTop;
+  let moved = false;
+  eyes.setPointerCapture(down.pointerId);
+  eyes.onpointermove = (move) => {
+    moved ||= Math.abs(move.clientY - down.clientY) > 4;
+    if (!moved) return;
+    side.classList.add('dragging');
+    settings.top = Math.max(0, Math.min(from + move.clientY - down.clientY, innerHeight - side.offsetHeight));
+    side.style.setProperty('--top', `${settings.top}px`);
+    reportShape();
+  };
+  eyes.onpointerup = eyes.onpointercancel = () => {
+    eyes.onpointermove = eyes.onpointerup = eyes.onpointercancel = null;
+    if (!moved) return;
+    side.classList.remove('dragging');
+    change({ top: settings.top });
+    addEventListener('click', (click) => click.stopPropagation(), { capture: true, once: true });
+    setTimeout(() => dispatchEvent(new Event('click')), 0); // clears the line above if no click follows
+  };
+};
+
+// ---- The card ----
+
+function words(text, lang) {
+  const out = [];
+  for (const part of new Intl.Segmenter(lang, { granularity: 'word' }).segment(text)) {
+    if (part.isWordLike || !out.length) out.push({ at: part.index, text: part.segment });
+    else out.at(-1).text += part.segment;
+  }
+  return out;
+}
+
+function showCard(next) {
+  card = next;
+  $('lines').replaceChildren(...card.lines.map((line, i) => {
+    const button = document.createElement('button');
+    button.lang = card.lang;
+    button.dir = 'auto';
+    button.title = t('replayOne');
+    button.onclick = () => read(i, false);
+    button.append(...words(line, card.lang).map(({ at, text }) => {
+      const span = document.createElement('span');
+      span.dataset.at = at;
+      span.textContent = text;
+      return span;
+    }));
+    return button;
+  }));
+  $('source').textContent = card.source;
+  $('last').disabled = false;
+  drawSaved();
+}
+
+function drawSaved() {
+  const saved = isSaved(card);
+  $('save').textContent = t(saved ? 'saved' : 'save');
+  $('save').disabled = !favorites;
+  $('save').setAttribute('aria-pressed', saved);
+}
+
+/** Words up to `at` in sentence `line` are lit. Without a sentence, everything is. */
+function light(line = Infinity, at = Infinity) {
+  spoken = null;
+  [...$('lines').children].forEach((button, i) => {
+    for (const span of button.children) {
+      const lit = i < line || (i === line && span.dataset.at <= at);
+      span.classList.toggle('later', !lit);
+      if (lit && i === line) spoken = span;
+    }
+  });
+  draw();
+}
+
+function read(line, goOn) {
+  clearTimeout(resting);
+  light(line, 0);
+  if (goOn && line + 1 < card.lines.length) voice.prepare(card.lines[line + 1], card.lang, settings);
+  voice.say(card.lines[line], card.lang, settings, (at) => light(line, at), (failure) => {
+    explain(failure);
+    if (goOn && line + 1 < card.lines.length) return read(line + 1, true);
+    hush();
+    rest();
+  });
+}
+
+function hush() {
+  voice.stop();
+  light();
+  if (sounding) drawSound(sounding);
+  sounding = null;
+}
+
+// ---- Listen buttons ----
+
+const SOUND = `<svg viewBox="0 0 20 20" aria-hidden="true">
+  <g class="speaker"><path d="M3 8v4h2.6L10 15.5v-11L5.6 8z"/><path class="line" d="M13 7.6a3.4 3.4 0 0 1 0 4.8M15.2 5.2a6.8 6.8 0 0 1 0 9.6"/></g>
+  <g class="bars line"><path d="M4 7v6"/><path d="M8 4v12"/><path d="M12 6v8"/><path d="M16 8v4"/></g>
+</svg>`;
+
+/** `state` is empty, "preparing" while the voice is being made, or "playing". */
+function drawSound(button, state = '') {
+  if (!button.firstChild) button.innerHTML = button.matches('.icon') ? SOUND : `${SOUND}<span></span>`;
+  button.dataset.state = state;
+  const label = t({ preparing: 'preparing', playing: 'stop' }[state] ?? button.dataset.sound);
+  if (button.matches('.icon')) button.title = button.ariaLabel = label;
+  else button.lastChild.textContent = label;
+}
+
+/** Reads something aloud and shows it on the button. Pressing the button again stops it. */
+function readFrom(button, line, lang) {
+  const again = sounding === button;
+  hush();
+  if (again) return;
+  sounding = button;
+  drawSound(button, 'preparing');
+  explain();
+  voice.say(line, lang, settings, () => button.dataset.state === 'preparing' && drawSound(button, 'playing'), (failure) => {
+    hush();
+    explain(failure);
+  });
+}
+
+/** Says on the voice page why another voice, or none, was heard. */
+function explain(failure) {
+  $('voice-status').textContent = !failure ? '' : failure === 'noVoice' ? t('noVoice') : t('fellBack') + reason(failure);
+  if (view === 'settings') settle();
+}
+
+/** Why a voice could not be used. A missing model means something else here than for translations. */
+const reason = (failure) => t(failure === 'model_missing' ? 'localVoiceMissing' : failure);
+
+$('replay').onclick = () => {
+  if (!spoken) return read(0, true);
+  hush();
+  rest();
+};
+$('save').onclick = async () => {
+  card.id ??= Date.now();
+  await keep(card, !isSaved(card));
+  drawSaved();
+};
+
+// ---- Favorites ----
+
+const isSaved = (entry) => Boolean(entry?.id && favorites?.some((each) => each.id === entry.id));
+
+async function keep({ id, lang, lines }, on) {
+  const others = favorites.filter((each) => each.id !== id);
+  const list = on ? [...others, { id, lang, lines }].sort((a, b) => b.id - a.id) : others;
+  await invoke('save_favorites', { list });
+  favorites = list;
+}
+
+/** A removed one stays in view until the list is closed, so a slip can be undone. */
+function drawFavorites() {
+  $('no-favorites').textContent = !favorites ? t('favoritesBroken') : favorites.length ? '' : t('noFavorites');
+  const day = new Intl.DateTimeFormat(ui(), { dateStyle: 'medium' });
+  $('kept').replaceChildren(...(favorites ?? []).map((entry) => {
+    const row = document.createElement('li');
+    row.innerHTML = `<div><p></p><small class="soft"><span></span><span></span></small></div>
+      <button class="icon" data-sound="tryVoice"></button>
+      <button class="icon mark" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 3.5h9v13L10 13l-4.5 3.5z"/></svg></button>`;
+    const [text, sound, mark] = [row.querySelector('p'), ...row.querySelectorAll('button')];
+    text.append(...entry.lines.flatMap((line) => [document.createElement('br'), line]).slice(1));
+    text.lang = entry.lang;
+    text.dir = 'auto';
+    const [language, date] = row.querySelectorAll('small span');
+    language.textContent = languageName(entry.lang, ui());
+    date.textContent = day.format(entry.id);
+    drawSound(sound);
+    sound.onclick = () => readFrom(sound, entry.lines.join(' '), entry.lang);
+    const drawMark = () => {
+      mark.setAttribute('aria-pressed', isSaved(entry));
+      mark.title = mark.ariaLabel = t(isSaved(entry) ? 'unsave' : 'save');
+    };
+    drawMark();
+    mark.onclick = async () => {
+      await keep(entry, !isSaved(entry));
+      drawMark();
+      drawSaved();
+    };
+    return row;
+  }));
+}
+
+// ---- Menu and settings ----
+
+async function change(patch) {
+  Object.assign(settings, patch);
+  const saved = invoke('change_settings', { patch });
+  if ('target' in patch) {
+    await saved;
+    settings = await invoke('get_settings'); // whether there is an AI voice depends on the language
+  }
+  drawSettings();
+  draw();
+}
+
+function openTab(next) {
+  tab = next;
+  engine = settings.engine;
+  voiceEngine = settings.voice_engine;
+  drawSettings();
+  translation.fill();
+  speech.fill();
+}
+
+function options(select, codes, name) {
+  select.replaceChildren(...codes.map((code) => new Option(name(code), code)));
+  select.value = settings[select.dataset.set];
+}
+
+function drawSettings() {
+  document.documentElement.lang = ui();
+  for (const node of all('[data-t]')) node.textContent = t(node.dataset.t);
+  for (const node of all('[data-sound]')) drawSound(node, node.dataset.state);
+  $('status').textContent = t(settings.paused ? 'pausedNow' : 'listeningTo');
+  for (const node of all('[data-switch]')) {
+    node.setAttribute('aria-checked', node.dataset.switch === 'sound' ? settings.sound : !settings.paused);
+  }
+  for (const node of all('[data-tab]')) node.setAttribute('aria-pressed', node.dataset.tab === tab);
+  for (const node of all('[data-page]')) node.hidden = node.dataset.page !== tab;
+  for (const node of all('[data-engine]')) node.setAttribute('aria-pressed', node.dataset.engine === engine);
+  for (const node of all('[data-engine-page]')) node.hidden = node.dataset.enginePage !== engine;
+  for (const node of all('button[data-set]')) node.setAttribute('aria-pressed', settings[node.dataset.set] === node.dataset.value);
+  for (const node of all('select[data-set]')) {
+    if (node.dataset.set === 'ui') options(node, ['auto', ...UI_LANGUAGES], (code) => (code === 'auto' ? t('auto') : languageName(code, code)));
+    else options(node, Object.keys(voice.LANGUAGES), (code) => languageName(code, ui()));
+  }
+  for (const node of all('[data-voice-engine]')) node.setAttribute('aria-pressed', node.dataset.voiceEngine === voiceEngine);
+  for (const node of all('[data-voice-page]')) node.hidden = (node.dataset.voicePage === 'api') !== (voiceEngine === 'api');
+  for (const node of all('[data-label]')) node.setAttribute('aria-label', t(node.dataset.label));
+  drawVoices();
+  $('model-name').textContent = settings.model_path.split(/[/\\]/).at(-1);
+  drawSaved();
+  if (view === 'settings') settle();
+}
+
+/** "af_heart" and "Rupert_en-British_M_1" read as "Heart (female)" and "Rupert (British, male)". */
+function voiceName(id, foreign) {
+  const [, kokoroSex, kokoroName] = id.match(/^[a-z]([fm])_(\w+)$/) ?? [];
+  const [, zonosName, zonosSex] = id.match(/^([^_]+)_[a-z]{2}(?:-[^_]+)?_([FM])_\d+$/) ?? [];
+  const sex = (kokoroSex ?? zonosSex)?.toLowerCase();
+  const name = kokoroName ?? zonosName ?? id.split(/[:/]/).at(-1);
+  const from = foreign && id.match(/_([a-z]{2})(?:-[^_]+)?_[FM]_/)?.[1];
+  const notes = [from && languageName(from, ui()), /^b[fm]_|-British/i.test(id) && t('british'), sex && t(sex === 'f' ? 'female' : 'male')].filter(Boolean);
+  return name[0].toUpperCase() + name.slice(1) + (notes.length ? ` (${notes.join(', ')})` : '');
+}
+
+async function drawVoices() {
+  const lang = settings.target, local = voiceEngine === 'local', select = $('own-voice');
+  const list = (choices, chosen) => {
+    select.replaceChildren(...choices.map(([id, name]) => new Option(name, id)));
+    select.value = choices.some(([id]) => id === chosen) ? chosen : choices[0]?.[0];
+    select.disabled = !choices.length;
+  };
+  if (!local) {
+    const voices = voice.systemVoices(lang);
+    $('voice-note').textContent = t(voices.length ? 'systemVoiceNote' : 'noVoice');
+    return list(voices.length ? [['', t('autoVoice')], ...voices.map((each) => [each.voiceURI, each.name])] : [], settings.system_voice);
+  }
+  const native = settings.native_voice;
+  $('voice-note').textContent = t(native ? 'localVoiceNote' : native === false ? 'borrowedVoiceNote' : 'localVoiceMissing');
+  list([]);
+  if (native === null || view !== 'settings' || tab !== 'voice') return; // asking for the list loads the model
+  try {
+    const voices = await voice.voicesOnThisComputer(lang);
+    if (voiceEngine === 'local' && settings.target === lang) {
+      const choices = voices.map((id) => [id, voiceName(id, !native)]);
+      list(native ? choices : [['', t('systemVoice')], ...choices], settings.local_voice);
+    }
+  } catch (failure) {
+    $('voice-status').textContent = reason(failure);
+  }
+}
+
+$('own-voice').onchange = () => {
+  change({ [voiceEngine === 'local' ? 'local_voice' : 'system_voice']: $('own-voice').value });
+  hush();
+  $('try-voice').click();
+};
+$('try-voice').onclick = () => readFrom($('try-voice'), voice.SAMPLES[settings.target], settings.target);
+for (const node of all('[data-voice-engine]')) {
+  node.onclick = () => {
+    voiceEngine = node.dataset.voiceEngine;
+    $('voice-status').textContent = '';
+    // As with translations, an online service is switched on by its test.
+    if (voiceEngine !== 'api' && settings.voice_engine !== voiceEngine) change({ voice_engine: voiceEngine });
+    else drawSettings();
+  };
+}
+
+for (const node of all('[data-go]')) node.onclick = () => go(node.dataset.go);
+for (const node of all('[data-tab]')) node.onclick = () => openTab(node.dataset.tab);
+for (const node of all('button[data-set]')) node.onclick = () => change({ [node.dataset.set]: node.dataset.value });
+for (const node of all('select[data-set]')) {
+  node.onchange = () => {
+    const name = node.dataset.set, patch = { [name]: node.value };
+    const other = { native: 'target', target: 'native' }[name];
+    if (other && settings[other] === node.value) patch[other] = settings[name]; // never learn your own language
+    change(patch);
+  };
+}
+for (const node of all('[data-engine]')) {
+  node.onclick = () => {
+    engine = node.dataset.engine;
+    // Your own API is switched on by the test, not by looking at its page.
+    if (engine === 'local' && settings.engine !== 'local') change({ engine });
+    else drawSettings();
+  };
+}
+all('[data-switch]').forEach((node) => {
+  node.onclick = () => {
+    if (node.dataset.switch === 'sound') change({ sound: !settings.sound });
+    else change({ paused: !settings.paused });
+  };
+});
+
+$('last').onclick = () => go('read');
+$('last').disabled = true;
+$('quit').onclick = () => invoke('quit');
+for (const node of all('[type=password]')) node.onfocus = node.onblur = draw;
+
+/** A form for an online service: pick a provider and the address, models and voices fill themselves in. */
+function serviceForm(id, providers, saved, submit) {
+  const form = $(id), field = form.elements, status = form.querySelector('.status');
+  const OTHER = '\n'; // never a real name
+  const provider = () => providers.find((each) => each.id === field.provider.value);
+  const model = () => provider()?.models.find((each) => each.id === field.model.value);
+  const value = (name) => (field[name].value === OTHER ? field[`${name}Text`].value.trim() : field[name].value);
+
+  function show(key) {
+    status.textContent = key ? t(key) : '';
+    settle();
+  }
+  function choose(name, ids, chosen, label = (each) => each) {
+    field[name].replaceChildren(...ids.map((each) => new Option(label(each), each)), new Option(t('other'), OTHER));
+    field[name].value = chosen && !ids.includes(chosen) ? OTHER : (chosen || ids[0]) ?? OTHER;
+    field[name].hidden = !ids.length;
+    field[`${name}Text`].value = field[name].value === OTHER ? chosen ?? '' : '';
+    typed(name);
+  }
+  function typed(name) {
+    field[`${name}Text`].hidden = field[name].value !== OTHER;
+    settle();
+  }
+  const chooseVoice = (chosen) => field.voice && choose('voice', model()?.voices ?? [], chosen, (id) => voiceName(id));
+  async function keyHint() {
+    const url = field.url.value;
+    const kept = await invoke('has_key', { url });
+    if (url !== field.url.value) return;
+    const here = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+    field.key.placeholder = kept ? t('keyKept') : here ? t('keyOptional') : '';
+  }
+  function useProvider(chosenModel, chosenVoice) {
+    choose('model', provider()?.models.map((each) => each.id) ?? [], chosenModel);
+    chooseVoice(chosenVoice);
+    keyHint();
+  }
+
+  field.provider.onchange = () => {
+    field.url.value = provider()?.url ?? '';
+    field.key.value = '';
+    show();
+    useProvider();
+  };
+  field.model.onchange = () => { typed('model'); chooseVoice(); };
+  if (field.voice) field.voice.onchange = () => typed('voice');
+  field.url.onchange = keyHint;
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const button = form.querySelector('.main');
+    button.disabled = true;
+    show('trying');
+    try {
+      await submit({ url: field.url.value, key: field.key.value, model: value('model'), voice: field.voice && value('voice'), extra: model()?.quick ?? {} });
+      settings = await invoke('get_settings');
+      field.key.value = '';
+      drawSettings();
+      keyHint();
+      show('apiWorks');
+    } catch (failure) {
+      show(typeof failure === 'string' ? failure : 'no_sound');
+    }
+    button.disabled = false;
+  };
+  return {
+    fill() {
+      const now = saved();
+      field.provider.replaceChildren(...providers.map((each) => new Option(each.name, each.id)), new Option(t('custom'), 'custom'));
+      field.provider.value = now.url ? providers.find((each) => each.url === now.url)?.id ?? 'custom' : providers[0].id;
+      field.url.value = now.url || providers[0].url;
+      field.key.value = '';
+      show();
+      useProvider(now.model, now.voice);
+    },
+  };
+}
+
+const translation = serviceForm('api', PROVIDERS,
+  () => ({ url: settings.api_url, model: settings.api_model }),
+  ({ url, key, model, extra }) => invoke('use_api', { url, key, model, extra }));
+const speech = serviceForm('speech', SPEECH,
+  () => ({ url: settings.speech_url, model: settings.speech_model, voice: settings.speech_voice }),
+  async (service) => {
+    const file = await invoke('use_speech_api', { ...service, text: voice.SAMPLES[settings.target] });
+    await voice.playFile(file);
+  });
+
+async function pickModel() {
+  if (!(await invoke('pick_model'))) return;
+  settings = await invoke('get_settings');
+  engine = 'local';
+  drawSettings();
+  if (view === 'problem') go('idle');
+}
+document.querySelector('[data-pick]').onclick = pickModel;
+
+function showProblem(failure) {
+  const local = ['model_missing', 'server_missing', 'model_failed'].includes(failure);
+  $('problem-title').textContent = t(local ? failure : 'apiProblem');
+  $('problem-help').textContent = t(local ? `${failure}_help` : failure);
+  const [label, run] = {
+    model_missing: ['pickModel', pickModel],
+    model_failed: ['pickModel', pickModel],
+    server_missing: ['retry', () => { go('idle'); invoke('ready'); }],
+  }[failure] ?? ['openSettings', () => { go('settings'); openTab('model'); }];
+  $('fix').textContent = t(label);
+  $('fix').onclick = run;
+  go('problem');
+}
+
+// ---- What the app tells us ----
+
+const unlessBusy = (run) => (event) => view !== 'settings' && run(event.payload);
+
+await Promise.all([
+  listen('thinking', unlessBusy(() => go('think'))),
+  listen('nothing', unlessBusy(() => view === 'think' && go('idle'))),
+  listen('problem', unlessBusy(showProblem)),
+  listen('menu', () => go(view === 'menu' ? 'idle' : 'menu')),
+  listen('near', (event) => { near = event.payload; draw(); rest(); }),
+  listen('card', (event) => {
+    if (view === 'read') hush();
+    showCard(event.payload);
+    if (settings.sound) voice.prepare(card.lines[0], card.lang, settings);
+    if (view === 'settings') return;
+    go('read');
+    if (settings.sound) setTimeout(() => view === 'read' && read(0, true), 380);
+  }),
+]);
+addEventListener('keydown', (event) => event.key === 'Escape' && go('idle'));
+addEventListener('resize', settle);
+speechSynthesis.onvoiceschanged = drawSettings;
+new ResizeObserver(reportShape).observe(side);
+side.addEventListener('transitionend', reportShape);
+drawSettings();
+go('idle');
+invoke('ready');

@@ -1,0 +1,106 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>SideLingo</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body data-view="idle">
+<main id="side">
+  <section id="read" aria-live="polite">
+    <div id="lines"></div>
+    <p id="source" class="soft"></p>
+    <div class="row">
+      <button id="replay" class="pill main" data-sound="replay"></button>
+      <button id="save" class="pill" aria-pressed="false"></button>
+      <button class="pill" data-go="idle" data-t="fold"></button>
+    </div>
+  </section>
+
+  <section id="menu">
+    <p id="status" class="soft"></p>
+    <button class="item" role="switch" data-switch="listening"><span data-t="listening"></span><i></i></button>
+    <button class="item" role="switch" data-switch="sound"><span data-t="sound"></span><i></i></button>
+    <button class="item" id="last" data-t="last"></button>
+    <button class="item" data-go="favorites" data-t="favorites"></button>
+    <button class="item" data-go="settings" data-t="settings"></button>
+    <button class="item soft" id="quit" data-t="quit"></button>
+  </section>
+
+  <section id="favorites">
+    <h1 data-t="favorites"></h1>
+    <p id="no-favorites" class="soft note"></p>
+    <ul id="kept"></ul>
+    <div class="row"><button class="pill" data-go="idle" data-t="fold"></button></div>
+  </section>
+
+  <section id="settings">
+    <div class="tabs">
+      <button data-tab="language" data-t="language"></button>
+      <button data-tab="model" data-t="model"></button>
+      <button data-tab="voice" data-t="voices"></button>
+    </div>
+    <div data-page="language">
+      <label class="field"><span data-t="native"></span><select data-set="native"></select></label>
+      <label class="field"><span data-t="target"></span><select data-set="target"></select></label>
+      <div class="field"><span data-t="level"></span><div class="choice"><button data-set="level" data-value="easy" data-t="easy"></button><button data-set="level" data-value="natural" data-t="natural"></button></div></div>
+      <label class="field"><span data-t="ui"></span><select data-set="ui"></select></label>
+      <div class="row"><button class="pill main" data-go="idle" data-t="done"></button></div>
+    </div>
+    <div data-page="model">
+      <div class="field"><span data-t="engine"></span><div class="choice"><button data-engine="local" data-t="local"></button><button data-engine="api" data-t="api"></button></div></div>
+      <div data-engine-page="local">
+        <p id="model-name" class="lead"></p>
+        <p class="soft note" data-t="localNote"></p>
+        <div class="row"><button class="pill main" data-go="idle" data-t="done"></button><button class="pill" data-pick data-t="pickModel"></button></div>
+      </div>
+      <form id="api" data-engine-page="api">
+        <label class="field"><span data-t="provider"></span><select name="provider"></select></label>
+        <label class="soft"><span data-t="apiUrl"></span><input name="url" type="url" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false"></label>
+        <label class="soft"><span data-t="apiKey"></span><input name="key" type="password" autocomplete="off"></label>
+        <label class="field"><span data-t="apiModel"></span><select name="model"></select></label>
+        <input name="modelText" type="text" data-label="apiModel" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <p class="soft note" data-t="apiNote"></p>
+        <p class="note status" role="status"></p>
+        <div class="row"><button class="pill main" data-t="tryApi"></button><button type="button" class="pill" data-go="idle" data-t="done"></button></div>
+      </form>
+    </div>
+    <div data-page="voice">
+      <div class="field"><span data-t="voiceEngine"></span><div class="choice"><button data-voice-engine="system" data-t="systemVoice"></button><button data-voice-engine="local" data-t="local"></button><button data-voice-engine="api" data-t="api"></button></div></div>
+      <div class="field"><span data-t="speed"></span><div class="choice"><button data-set="speed" data-value="slow" data-t="slow"></button><button data-set="speed" data-value="normal" data-t="normal"></button></div></div>
+      <div data-voice-page="own">
+        <label class="field"><span data-t="voice"></span><select id="own-voice"></select></label>
+        <p id="voice-note" class="soft note"></p>
+        <p id="voice-status" class="note status" role="status"></p>
+        <div class="row"><button id="try-voice" class="pill main" data-sound="tryVoice"></button><button class="pill" data-go="idle" data-t="done"></button></div>
+      </div>
+      <form id="speech" data-voice-page="api">
+        <label class="field"><span data-t="provider"></span><select name="provider"></select></label>
+        <label class="soft"><span data-t="apiUrl"></span><input name="url" type="url" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false"></label>
+        <label class="soft"><span data-t="apiKey"></span><input name="key" type="password" autocomplete="off"></label>
+        <label class="field"><span data-t="apiModel"></span><select name="model"></select></label>
+        <input name="modelText" type="text" data-label="apiModel" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="field"><span data-t="voice"></span><select name="voice"></select></label>
+        <input name="voiceText" type="text" data-label="voice" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <p class="soft note" data-t="speechNote"></p>
+        <p class="note status" role="status"></p>
+        <div class="row"><button class="pill main" data-t="tryApi"></button><button type="button" class="pill" data-go="idle" data-t="done"></button></div>
+      </form>
+    </div>
+  </section>
+
+  <section id="problem">
+    <h1 id="problem-title"></h1>
+    <p id="problem-help" class="soft note"></p>
+    <div class="row"><button id="fix" class="pill main"></button><button class="pill" data-go="idle" data-t="fold"></button></div>
+  </section>
+
+  <button id="eyes"><svg aria-hidden="true" viewBox="-17 -17 34 34"><g>
+    <path class="open" d="M-1.6 -3A5 5 0 1 0 -7.8 1.85C-8.2 4.4 -9.6 6.2 -11.6 7.4C-6 6.6 -1.6 2.6 -1.6 -3Z"/>
+    <path class="open" d="M11.6 -3A5 5 0 1 0 5.4 1.85C5 4.4 3.6 6.2 1.6 7.4C7.2 6.6 11.6 2.6 11.6 -3Z"/>
+    <path class="shut" d="M-10.5 0h7M3.5 0h7"/>
+  </g></svg></button>
+</main>
+</body>
+</html>
