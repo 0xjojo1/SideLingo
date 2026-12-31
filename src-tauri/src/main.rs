@@ -11,7 +11,7 @@ mod translate;
 
 use agents::Computer;
 use favorites::{Favorite, Word};
-use local_model::{LocalModel, voice_model};
+use local_model::{LocalModel, is_zonos, voice_model};
 use question::Question;
 use serde_json::{Map, Value, json};
 use settings::Settings;
@@ -102,9 +102,9 @@ impl App {
     }
 }
 
-/// A borrowed voice is used only when the user picked one, by its name such as "Seoyeon_ko_F_1".
+/// A borrowed voice is used only when the user picked one.
 fn wants_speaker(settings: &Settings) -> bool {
-    let picked = settings.local_voice.contains("_F_") || settings.local_voice.contains("_M_");
+    let picked = is_zonos(&settings.local_voice);
     let ready = voice_model(&settings.target).is_some_and(|(_, native)| native || picked);
     settings.voice_engine == "local" && settings.sound && !settings.paused && ready
 }

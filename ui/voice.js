@@ -1,6 +1,6 @@
 // Reads sentences aloud with the system's voices, an on-device model or an online service.
 import { onlineVoice } from './online-voices.js';
-import { boost } from './sound.js';
+import { boost, stretch } from './sound.js';
 
 const { invoke } = window.__TAURI__.core;
 
@@ -22,6 +22,8 @@ let playing, sleeping;
 const made = new Map(); // sounds already made, so a replay is instant and costs nothing
 let current = 0; // changes whenever something starts or stops, so late events are ignored
 let localVoices = {}; // by language, once asked
+const SLOW = 0.75;
+const isZonos = (voice) => /_[FM]_\d+$/.test(voice);
 
 /** Natural voices first. Apple's joke and robot voices are left out. */
 export function systemVoices(lang) {
@@ -53,22 +55,29 @@ async function make(text, lang, settings) {
   const name = [settings.voice_engine, settings.speech_url, settings.speech_model, settings.speed, voice, text].join('\n');
   if (!made.has(name)) {
     if (made.size > 40) made.clear();
-    made.set(name, invoke('read_aloud', { text, voice }).then(measure));
+    // ZONOS hardly listens when it is asked to speak slowly, so that is done here.
+    const times = settings.voice_engine === 'local' && settings.speed === 'slow' && isZonos(voice) ? 1 / SLOW : 1;
+    made.set(name, invoke('read_aloud', { text, voice }).then((file) => measure(file, times)));
     made.get(name).catch(() => made.delete(name));
   }
   return made.get(name);
 }
 
 /** Finds where the talking starts and ends, to light up words in time with it. */
-async function measure(file) {
-  const buffer = await output.decodeAudioData(file);
+async function measure(file, times = 1) {
+  let buffer = await output.decodeAudioData(file);
+  if (times > 1) {
+    const longer = stretch(buffer.getChannelData(0), buffer.sampleRate, times);
+    buffer = output.createBuffer(1, longer.length, buffer.sampleRate);
+    buffer.copyToChannel(longer, 0);
+  }
   const wave = buffer.getChannelData(0), loud = (sample) => Math.abs(sample) > 0.02;
   const from = Math.max(wave.findIndex(loud), 0), last = wave.findLastIndex(loud), to = last < 0 ? wave.length : last;
   return { buffer, from: from / buffer.sampleRate, to: to / buffer.sampleRate, volume: boost(wave.subarray(from, to)) };
 }
 
 // The model on this computer is loaded for the language being learned. An older sentence may be in another one.
-const usesFile = (settings, lang) => settings.voice_engine === 'api' || (settings.voice_engine === 'local' && lang === settings.target && (settings.native_voice || (settings.native_voice === false && /_[FM]_\d+$/.test(settings.local_voice))));
+const usesFile = (settings, lang) => settings.voice_engine === 'api' || (settings.voice_engine === 'local' && lang === settings.target && (settings.native_voice || (settings.native_voice === false && isZonos(settings.local_voice))));
 
 /** Gets a sentence ready while the one before it is being read. */
 export function prepare(text, lang, settings) {
@@ -141,7 +150,7 @@ function speakWithSystem(text, lang, settings, mine, follow, done) {
   const speech = new SpeechSynthesisUtterance(text);
   speech.voice = voice;
   speech.lang = voice.lang;
-  speech.rate = settings.speed === 'slow' ? 0.75 : 1;
+  speech.rate = settings.speed === 'slow' ? SLOW : 1;
   const now = (run) => (event) => mine === current && run(event);
   let followed = false;
   speech.onboundary = now((event) => {

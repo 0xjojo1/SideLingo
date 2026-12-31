@@ -1,4 +1,5 @@
 use crate::favorites::Word;
+use crate::local_model::is_zonos;
 use crate::settings::Settings;
 use regex::Regex;
 use serde::Serialize;
@@ -202,16 +203,7 @@ pub async fn speak(
     } else if crate::speech::is_google(&endpoint.url) {
         speak_google(http, endpoint, voice, text, &settings.target, slow).await?
     } else {
-        let mut body = json!({"model": endpoint.model, "input": text, "voice": voice});
-        // Our own server only makes wav. The others stream wav with a broken length.
-        if settings.voice_engine == "local" {
-            body["lang"] = settings.target.as_str().into();
-        } else {
-            body["response_format"] = "mp3".into();
-        }
-        if slow {
-            body["speed"] = 0.75.into();
-        }
+        let body = speech_body(&endpoint.model, settings, voice, text);
         post(http, endpoint, "audio/speech", &body).await?.bytes().await.map_err(|_| Failure::Unreachable)?.into()
     };
     let is_sound = !sound.is_empty()
@@ -219,6 +211,22 @@ pub async fn speak(
             || sound.starts_with(b"ID3")
             || matches!(sound[..], [0xff, second, ..] if second >= 0xe0));
     if is_sound { Ok(sound) } else { Err(Failure::NoSound) }
+}
+
+fn speech_body(model: &str, settings: &Settings, voice: &str, text: &str) -> Value {
+    let local = settings.voice_engine == "local";
+    let mut body = json!({"model": model, "input": text, "voice": voice});
+    // Our own server only makes wav. The others stream wav with a broken length.
+    if local {
+        body["lang"] = settings.target.as_str().into();
+    } else {
+        body["response_format"] = "mp3".into();
+    }
+    // ZONOS answers this with any speed it likes. The page slows it down instead.
+    if settings.speed == "slow" && !(local && is_zonos(voice)) {
+        body["speed"] = 0.75.into();
+    }
+    body
 }
 
 async fn speak_azure(
@@ -377,6 +385,18 @@ mod tests {
         assert_eq!(sentences(&without_thinking("<think>never finished"), "en"), None);
         assert_eq!(sentences("为什么这么慢？", "en"), None);
         assert!(sentences("データベースの問題かな？", "ja").is_some());
+    }
+
+    #[test]
+    fn asks_for_slow_speech_except_from_zonos() {
+        let speed = |engine: &str, speed: &str, voice: &str| {
+            let settings = Settings { voice_engine: engine.into(), speed: speed.into(), ..Settings::default() };
+            speech_body("m", &settings, voice, "Why?").get("speed").and_then(Value::as_f64)
+        };
+        assert_eq!(speed("local", "slow", "af_heart"), Some(0.75));
+        assert_eq!(speed("local", "normal", "af_heart"), None);
+        assert_eq!(speed("local", "slow", "Willow_en-asrm_F_1"), None);
+        assert_eq!(speed("api", "slow", "alloy"), Some(0.75));
     }
 
     #[test]

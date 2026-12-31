@@ -150,7 +150,7 @@ cp tools/pre-push .git/hooks/
 | `src-tauri/src/local_model.rs` | 启动和关闭本机模型 |
 | `src-tauri/src/favorites.rs` | 保存收藏的句子和单词 |
 | `src-tauri/src/main.rs` | 窗口、菜单栏图标、设置 |
-| `ui/` | 界面。文字在 `strings.js`，朗读在 `voice.js`，拉平音量在 `sound.js`，把句子拆成词在 `words.js`，在线音色的挑选在 `online-voices.js`，服务商列表 `providers.js` 由脚本生成 |
+| `ui/` | 界面。文字在 `strings.js`，朗读在 `voice.js`，拉平音量和放慢语速在 `sound.js`，把句子拆成词在 `words.js`，在线音色的挑选在 `online-voices.js`，服务商列表 `providers.js` 由脚本生成 |
 | `plugin/` | 三种工具的 Hook，Windows 用其中的 `*.windows.json` |
 | `tools/smoke.mjs` | 在构建机器上检查装好的 App |
 

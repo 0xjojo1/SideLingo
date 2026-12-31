@@ -21,6 +21,11 @@ pub fn voice_model(language: &str) -> Option<(PathBuf, bool)> {
     }
 }
 
+/// ZONOS names its voices like "Seoyeon_ko_F_1", Kokoro like "af_heart".
+pub fn is_zonos(voice: &str) -> bool {
+    voice.contains("_F_") || voice.contains("_M_")
+}
+
 pub struct LocalModel {
     file: PathBuf,
     child: Child,
