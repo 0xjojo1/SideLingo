@@ -1,12 +1,17 @@
-# SideLingo ❞
+<h1 align="center">
+  <img src="src-tauri/icons/icon.svg" width="128" alt=""><br>
+  SideLingo
+</h1>
 
-[简体中文](README.zh-CN.md)
+<p align="center"><a href="README.zh-CN.md">简体中文</a></p>
 
-**You talk to your coding agent all day anyway. Might as well pick up a language.**
+<p align="center"><b>You talk to your coding agent all day anyway. Might as well pick up a language.</b></p>
+
+[![A question typed to a coding agent is repeated on a card in French, Spanish, German, Italian and Korean](docs/film.gif)](docs/film.mp4?raw=true)
+
+<p align="center"><a href="docs/film.mp4?raw=true">Download the film with sound (26 seconds, 6 MB)</a></p>
 
 Ask Claude Code, Codex or Google Antigravity (AGY) something, the way you always do. A little pair of eyes at the edge of your screen says the same thing in the language you're learning, out loud. Your agent never notices.
-
-<!-- VIDEO: edit this file on github.com, drag the .mp4 onto this spot, and delete this comment. The link GitHub inserts must stay on its own line to show as a player. -->
 
 ![A card being read aloud, the saved sentences, and the settings](docs/screenshot.png)
 

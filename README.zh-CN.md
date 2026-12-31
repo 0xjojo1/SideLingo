@@ -1,12 +1,17 @@
-# SideLingo ❞
+<h1 align="center">
+  <img src="src-tauri/icons/icon.svg" width="128" alt=""><br>
+  SideLingo
+</h1>
 
-[English](README.md)
+<p align="center"><a href="README.md">English</a></p>
 
-**反正每天都要跟 AI 说话，不如顺便学门外语。**
+<p align="center"><b>反正每天都要跟 AI 说话，不如顺便学门外语。</b></p>
+
+[![在终端里问 AI 的一句话，被卡片依次用法语、西班牙语、德语、意大利语和韩语说出来](docs/film.gif)](docs/film.mp4?raw=true)
+
+<p align="center"><a href="docs/film.mp4?raw=true">下载有声完整版（26 秒，6 MB）</a></p>
 
 你照常向 Claude Code、Codex 或 Google Antigravity（AGY）提问，屏幕边上的一双小眼睛会用你想学的语言把同一句话说一遍，还会读出来。原来的对话完全不受影响。
-
-<!-- 影片位置：在 github.com 上编辑本文件，把 .mp4 拖到这里，再删掉这行注释。GitHub 生成的链接要单独占一行，才会显示成播放器。 -->
 
 ![SideLingo 的卡片、收藏和设置](docs/screenshot.png)
 
