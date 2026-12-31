@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest # one app for both Apple and Intel chips
+          - os: macos-26-intel # makes one app for both chips. GitHub often has no Apple chip Mac free, and then the job is cancelled.
             installer: SideLingo.dmg
             args: --target universal-apple-darwin --bundles app
           - os: windows-latest
