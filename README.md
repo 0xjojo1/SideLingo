@@ -14,89 +14,90 @@ Ask Claude Code, Codex or Google Antigravity (AGY) something, the way you always
 No lessons, no streaks. Just the things you were going to say anyway.
 
 - **14 languages** to learn or to ask in, and an interface in 5.
-- **Happy to stay home.** Translation and voices can run entirely on your computer.
-- **Happy to go out, too.** Bring your own API: more than 30 providers are built in, with their addresses and models filled in.
-- **Tiny.** A 7 MB app written in Rust. Models are separate.
+- **Nothing to set up but a key.** Pick one of 30+ API providers for the translation. Your computer's own voices read aloud, or Microsoft Azure and Google Cloud if you want nicer ones.
+- **Tiny.** Written in Rust, and the download is under 10 MB.
 
 It only repeats your questions, not the agent's replies.
 
-## Get it running (Mac)
+## Install
 
-### 1. Build the app
-
-There's no ready-made download yet, so you get to build it yourself. You need [Rust](https://rustup.rs) and Node.js.
+**Mac**
 
 ```bash
-git clone https://github.com/0xjojo1/SideLingo.git && cd SideLingo
+curl -fsSL https://raw.githubusercontent.com/0xjojo1/SideLingo/main/install.sh | sh
 ```
 
-```bash
-npx @tauri-apps/cli@2 build --bundles app && cp -R src-tauri/target/release/bundle/macos/SideLingo.app /Applications/
+**Windows** (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/0xjojo1/SideLingo/main/install.ps1 | iex
 ```
 
-Open SideLingo, and the eyes appear at the right edge of your screen.
+This installs the app, connects it to Claude Code, Codex and Antigravity, whichever you have, and opens it. Run it again to update.
 
-### 2. Tell it your languages
+**Or let your agent do it.** Paste this:
 
-The first time it opens, SideLingo guesses that you ask in your system's language and want to learn English (or Chinese, if your system is in English). To change that, right-click the eyes and open Settings › Language:
-
-- **My language** is the one you ask your agent in. Get this one right, or your questions may be skipped.
-- **Learning** is the one you want to hear.
-- **Sentences** can be Simple or Natural.
-
-### 3. Give it a translator
-
-**On your computer:** install [llama.cpp](https://github.com/ggml-org/llama.cpp).
-
-```bash
-brew install llama.cpp
+```text
+Install SideLingo on this computer. The script is https://raw.githubusercontent.com/0xjojo1/SideLingo/main/install.sh for Mac, or install.ps1 in the same place for Windows. Read it first, tell me briefly what it does, then run it. When it is done, tell me what is left for me to do. I will enter my API key in the app myself, so do not ask me for it.
 ```
 
-Then download `Qwen3.5-4B-Q4_K_M.gguf` (2.7 GB) from [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) into `~/models/Qwen3.5-4B/`. It uses about 3 GB of memory. Got another GGUF file you like better? Choose it in Settings › Translation. So far this model has passed our tests for English only, so for other languages go online.
+Two things are left for you:
 
-**Online:** nothing to install. Open Settings › Translation › My own API, pick a provider and a model, enter your key, and press **Test and turn on**. Nothing changes until the test succeeds.
-
-### 4. Introduce it to your agent
-
-Run the command for each agent you use, from the project folder. Then start a new session in that agent.
-
-Claude Code:
-
-```bash
-claude plugin marketplace add ./ && claude plugin install sidelingo@sidelingo
-```
-
-Codex, which will ask you to review and trust the hook:
-
-```bash
-codex plugin marketplace add ./ && codex plugin add sidelingo@sidelingo
-```
-
-AGY:
-
-```bash
-agy plugin install ./plugin
-```
+1. SideLingo opens on its translation settings. Choose a provider, enter your API key and press **Test and turn on**.
+2. Start a new session in your agent. Codex will ask you to trust the hook.
 
 That's it. Go ask your agent something.
 
-### Pick a voice (optional)
+SideLingo guesses your languages from your system. To change them, or the voice, right-click the eyes and open Settings.
 
-Settings › Voice has three to choose from, plus a slow reading speed:
-
-- **System** works right away. If your computer has no voice for your language, you'll see the sentence but not hear it. Voices you add in your Mac's settings show up here.
-- **On this computer** uses AI voices without the internet. It needs llama.cpp and the files below. For Japanese, Russian, Arabic, Vietnamese and Thai, also pick a voice from the list. Press **Listen** to try it first.
-- **My own API** works like the online translator: provider, key, **Test and turn on**. Microsoft Azure and Google Cloud TTS are listed first. Azure also needs the Speech resource region (for example `eastus`). Google Cloud TTS uses an API key from a project with the Text-to-Speech API enabled. The other built-in choices are 硅基流动, 阶跃星辰 and OpenRouter.
+> Windows support is new. So far only GitHub's build machines have tried it, so please [report](https://github.com/0xjojo1/SideLingo/issues) anything odd.
 
 <details>
-<summary>Voice files and where they go</summary>
+<summary>Install by hand</summary>
 
-| Folder | Download | Languages |
-| --- | --- | --- |
-| `~/models/Kokoro-82M` | [ggml-org/Kokoro-82M-GGUF](https://huggingface.co/ggml-org/Kokoro-82M-GGUF): both `.gguf` files, 270 MB | English |
-| `~/models/ZONOS3-Mini` | [ggml-org/ZONOS3-Mini-GGUF](https://huggingface.co/ggml-org/ZONOS3-Mini-GGUF): `ZONOS3-Mini-Q8_0.gguf` and `mmproj-ZONOS3-Mini-F32.gguf`, 2 GB | French, German, Spanish, Italian, Portuguese, Chinese, Korean. Also Japanese, Russian, Arabic, Vietnamese and Thai, but without a native voice, so expect an accent |
+Get `SideLingo.dmg` (every Mac), `SideLingo-setup.exe` (Windows) or `SideLingo-setup-arm64.exe` (Windows on ARM) from [Releases](https://github.com/0xjojo1/SideLingo/releases/latest) and keep the suggested folder, because the hook looks for the app there. The app is not signed with a paid certificate, so your system will warn you the first time:
+
+- **Mac:** try to open it once, then go to System Settings › Privacy & Security and click **Open Anyway**.
+- **Windows:** click **More info**, then **Run anyway**.
+
+To connect your agents, open a terminal in the app's `agents` folder, which is `/Applications/SideLingo.app/Contents/Resources/agents` or `%LOCALAPPDATA%\SideLingo\agents`, and run the lines you need:
+
+```bash
+claude plugin marketplace add ./
+claude plugin install sidelingo@sidelingo
+
+codex plugin marketplace add ./
+codex plugin add sidelingo@sidelingo
+
+agy plugin install ./plugin
+```
 
 </details>
+
+### Better voices (optional)
+
+Your computer's voices work right away. For more natural ones, open Settings › Voice › My own API. The two big clouds come first in the list:
+
+- **Microsoft Azure:** create a Speech resource, then enter its region (for example `eastus`) and key.
+- **Google Cloud:** turn on the Cloud Text-to-Speech API in your project, then enter an API key.
+
+Press **Test and turn on**, and you hear the first sentence. If the service ever fails, your computer's voice steps in. 硅基流动, 阶跃星辰 and OpenRouter are built in too.
+
+### Advanced: run the models yourself
+
+Skip this if you're happy with an API. With local models nothing leaves your computer, but you need about 3 GB of free memory and up to 5 GB of disk space.
+
+**Let your agent set it up.** Paste this:
+
+```text
+Set up local models for SideLingo on this computer. First ask which language I am learning, check my free memory and disk space, and tell me what you will download and how big it is. After I agree: 1) Install llama.cpp (Mac: brew install llama.cpp, Windows: winget install llama.cpp) and check that llama-server runs. 2) For translation, download Qwen3.5-4B-Q4_K_M.gguf from huggingface.co/unsloth/Qwen3.5-4B-GGUF into models/Qwen3.5-4B in my home folder. 3) For the voice, if I am learning English, download Kokoro-82M-F32.gguf and mmproj-Kokoro-82M-F16.gguf from huggingface.co/ggml-org/Kokoro-82M-GGUF into models/Kokoro-82M in my home folder. For any other language except Traditional Chinese, download ZONOS3-Mini-Q8_0.gguf and mmproj-ZONOS3-Mini-F32.gguf from huggingface.co/ggml-org/ZONOS3-Mini-GGUF into models/ZONOS3-Mini in my home folder. Keep the folder and file names exactly as they are, because SideLingo looks for them. When everything is there, ask me to quit and reopen SideLingo, then to choose "On this computer" under Settings > Translation and Settings > Voice.
+```
+
+Good to know:
+
+- **Translation** has passed our tests for English only. You can choose any other GGUF chat model in Settings › Translation.
+- **Voices** for Japanese, Russian, Arabic, Vietnamese and Thai are borrowed from other languages. Pick one from the list and expect an accent.
+- **Already using Ollama or LM Studio?** Skip the prompt. Choose it under Settings › Translation › My own API and enter your model's name. No key needed.
 
 ## Living with the eyes
 
@@ -109,7 +110,8 @@ Settings › Voice has three to choose from, plus a slow reading speed:
 - Is SideLingo open, with **Take questions** turned on in the right-click menu?
 - Is **My language** the one you're asking in?
 - Did you start a new session after connecting your agent? In Codex, did you trust the hook?
-- Is the app in `/Applications`? The hook looks for it there.
+- Is the app where the installer put it? The hook looks for it there.
+- No sound? Your computer may have no voice for that language. Add one in the system settings.
 - Very short messages ("ok", "go on"), slash commands and anything that looks like a password are skipped on purpose.
 
 ## What happens to your questions
@@ -117,13 +119,9 @@ Settings › Voice has three to choose from, plus a slow reading speed:
 - With local models, they never leave your computer.
 - With your own API, they go to the address you entered. A speech service receives only the sentences to read, never your question. Neither is used until its test has succeeded.
 - Code blocks, file paths and pasted tags are removed first. A question that seems to hold a password or key is dropped completely. This works by rules, so it cannot promise to recognize every secret.
-- They are never written to disk or to a log. Only your settings and the sentences you save are stored, in `~/Library/Application Support/SideLingo`. API keys are kept in the system keychain, separately for each provider.
+- They are never written to disk or to a log. Only your settings and the sentences you save are stored, in `~/Library/Application Support/SideLingo` or `%APPDATA%\SideLingo`. API keys are kept in the system keychain, separately for each provider.
 - While the app is closed or paused, questions are dropped and not caught up on later.
 - It does not record your screen and needs no screen recording or accessibility permission.
-
-## What about Windows?
-
-Not yet. The code has the parts Windows needs, but nobody has compiled or run it there. The hook points to the Mac app and has to be changed. If you'd like to be the first, go for it.
 
 ## The fine print
 
@@ -144,43 +142,16 @@ codex plugin remove sidelingo@sidelingo && codex plugin marketplace remove sidel
 agy plugin uninstall sidelingo
 ```
 
-Then delete `SideLingo.app` and `~/Library/Application Support/SideLingo`. If you entered API keys, delete the entries named SideLingo in Keychain Access.
+Then:
+
+- **Mac:** delete `SideLingo.app` and `~/Library/Application Support/SideLingo`, and the entries named SideLingo in Keychain Access.
+- **Windows:** uninstall SideLingo in the system settings, then delete `%APPDATA%\SideLingo` and the entries named SideLingo in Credential Manager.
 
 </details>
 
-<details>
-<summary>Develop</summary>
+## Contributing
 
-Built with Rust and [Tauri 2](https://tauri.app). The interface is plain HTML, CSS and JavaScript in the system's own web view.
-
-```bash
-cargo test --manifest-path src-tauri/Cargo.toml && node --test tools/*.test.mjs
-```
-
-Before your first push, turn on the check that stops keys, email addresses and other private things from being published:
-
-```bash
-cp tools/pre-push .git/hooks/
-```
-
-Providers and their models come from [models.dev](https://models.dev). Speech lists Microsoft Azure and Google Cloud TTS first, then 硅基流动, 阶跃星辰 and OpenRouter's public list. Refresh them before a release:
-
-```bash
-node tools/providers.mjs
-```
-
-| Path | What it does |
-| --- | --- |
-| `src-tauri/src/question.rs` | Reads questions from the three agents and filters out code and secrets |
-| `src-tauri/src/hook.rs` | Carries a question from the hook to the app |
-| `src-tauri/src/translate.rs` | Talks to translation and speech services and checks their answers |
-| `src-tauri/src/local_model.rs` | Starts and stops local models |
-| `src-tauri/src/favorites.rs` | Stores saved sentences |
-| `src-tauri/src/main.rs` | Window, menu bar icon and settings |
-| `ui/` | The interface. Texts are in `strings.js`, reading aloud in `voice.js`. `providers.js` is generated |
-| `plugin/` | The hook, shared by all three agents |
-
-</details>
+Bug reports, translations, new providers and code are all welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how it works, how to build the app and where everything is.
 
 ## License
 

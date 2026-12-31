@@ -1,0 +1,21 @@
+name: Idea / 想法
+description: Ask before you build something big. 做大改动之前，先来聊聊。
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is missing or annoying today? / 现在缺什么，或者哪里不顺手？
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like instead? / 你希望怎样？
+      description: Add a picture if it changes how the app looks. 会改变界面的话，请附图。
+    validations: { required: true }
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to build it? / 想自己动手吗？
+      options:
+        - label: Yes, once we agree on it / 想，商量好就开始

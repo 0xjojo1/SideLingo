@@ -1,0 +1,30 @@
+name: Something is broken / 出问题了
+description: English or Chinese, both are fine. 中文或英文都可以。
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out API keys and private questions. For a security problem, [report it privately](https://github.com/0xjojo1/SideLingo/security/advisories/new) instead.
+        请不要贴出 API 密钥和私密的提问。安全问题请[私下报告](https://github.com/0xjojo1/SideLingo/security/advisories/new)。
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / 发生了什么？你以为会怎样？
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again? / 怎样能重现？
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes:
+      label: System and SideLingo version / 系统和 SideLingo 版本
+      placeholder: macOS 26.2, Apple chip, SideLingo 0.1.0
+    validations: { required: true }
+  - type: input
+    id: setup
+    attributes:
+      label: Agent, translation and voice / AI 工具、翻译和声音
+      placeholder: Claude Code, DeepSeek, Microsoft Azure
