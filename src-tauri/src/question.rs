@@ -91,12 +91,16 @@ fn user_request(input: &str) -> &str {
 /// Returns nothing when there is no safe or useful text left.
 pub fn clean(prompt: &str, native: &str) -> Option<String> {
     let prompt = prompt.trim();
-    if SLASH_COMMAND.is_match(prompt) || contains_secret(prompt) {
+    if SLASH_COMMAND.is_match(prompt) {
         return None;
     }
     let text = CODE_BLOCK.replace_all(prompt, " ");
     let text = without_tagged_blocks(&text);
     let text = URL.replace_all(&text, "URL");
+    // After the parts that are never sent, whose ids look like keys. Before paths, which could cut a key in two.
+    if contains_secret(&text) {
+        return None;
+    }
     let text = QUOTED_PATH.replace_all(&text, " ");
     let text = PATH.replace_all(&text, " ").replace('`', "");
     let text = SPACES.replace_all(text.trim(), " ");
@@ -232,7 +236,8 @@ mod tests {
             "api_key=\"abc123def456\" 为什么报错",
             "这个令牌 a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6 过期了吗",
             "我的卡号 6222020000000000000 帮我填进去",
-            "AKIAABCDEFGHIJKLMNOP 这个账号没有权限",
+            "AKIAIOSFODNN7EXAMPLE 这个账号没有权限", // the example key from the AWS docs, privacy-ok
+            "这个 Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1+Cd2Cd/x/y+zz 过期了吗", // removing paths would leave half of it
         ] {
             assert_eq!(clean(prompt, "zh"), None, "{prompt}");
         }
@@ -245,6 +250,19 @@ mod tests {
         }
         assert!(clean("why does it say the password is incorrect", "en").is_some());
         assert!(clean("the token is expired, please refresh it", "en").is_some());
+    }
+
+    #[test]
+    fn ids_in_removed_parts_do_not_drop_the_message() {
+        let id = "3f2b8c1e-77aa-4d0e-9b1c-5e2f6a7d8c90";
+        for wrapped in [
+            format!("```\nrequest {id} failed\n```"),
+            format!("<pasted id=\"{id}\">request {id} failed</pasted>"),
+            format!("https://example.com/runs/{id}"),
+        ] {
+            assert!(clean(&format!("帮我看看这个报错 {wrapped}"), "zh").is_some(), "{wrapped}");
+            assert_eq!(clean(&format!("数据库密码是 hunter2hunter2 {wrapped}"), "zh"), None, "{wrapped}");
+        }
     }
 
     #[test]
