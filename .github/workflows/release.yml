@@ -36,6 +36,12 @@ jobs:
           grep -F "\"version\": \"${GITHUB_REF_NAME#v}\"" src-tauri/tauri.conf.json
       - if: runner.os == 'macOS'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      # Keeps the compiled dependencies, never our own code. Only a run on main saves them:
+      # a tag can read those, but what a tag saves is of no use to the next tag.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: node --test tools/*.test.mjs
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: npx --yes @tauri-apps/cli@2 build --ci ${{ matrix.args }}

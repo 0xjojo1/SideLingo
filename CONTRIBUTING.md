@@ -162,7 +162,7 @@ Please don't open an issue. [Report it privately](https://github.com/0xjojo1/Sid
 
 - Merge with **Squash and merge**, once the checks are green. The title becomes the commit and a line in the release notes, so correct it first if needed. `feat` raises the middle number of the version, `fix` the last one.
 - Before a release, refresh the providers with `node tools/providers.mjs`. Translation providers come from [models.dev](https://models.dev). The speech ones are listed in the script, with Microsoft Azure and Google Cloud first.
-- To release, raise the version in `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` and the three `plugin.json` files, then push a tag such as `v0.2.0`. About 15 minutes later the installers for Mac (Apple and Intel chips) and Windows (x64 and ARM) appear under Releases. Nothing else builds them. To try a build without publishing it, use **Run workflow** under Actions › Release.
+- To release, raise the version in `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` and the three `plugin.json` files, then push a tag such as `v0.2.0`. About 15 minutes later the installers for Mac (Apple and Intel chips) and Windows (x64 and ARM) appear under Releases. Nothing else builds them. To try a build without publishing it, use **Run workflow** under Actions › Release. Do that on `main` shortly before a release: it also keeps the compiled dependencies, so the release itself is faster.
 
 ## License
 

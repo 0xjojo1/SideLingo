@@ -162,7 +162,7 @@ cp tools/pre-push .git/hooks/
 
 - 检查全部通过后，用 **Squash and merge** 合并。标题会成为提交说明，也会出现在发布说明里，不合适就先改好。有 `feat` 就升版本号的中间一位，只有 `fix` 就升最后一位。
 - 发布前运行 `node tools/providers.mjs` 更新服务商。翻译服务商来自 [models.dev](https://models.dev)，语音服务商写在脚本里，Microsoft Azure 和 Google Cloud 排在最前面。
-- 发布新版时，先改 `tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 和三个 `plugin.json` 里的版本号，再推送 `v0.2.0` 这样的标签。Mac（苹果芯片和 Intel）和 Windows（x64 和 ARM）的安装包大约 15 分钟后出现在 Releases 里。平时不会打包。想试打一次又不发布，到 Actions › Release 点 **Run workflow**。
+- 发布新版时，先改 `tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 和三个 `plugin.json` 里的版本号，再推送 `v0.2.0` 这样的标签。Mac（苹果芯片和 Intel）和 Windows（x64 和 ARM）的安装包大约 15 分钟后出现在 Releases 里。平时不会打包。想试打一次又不发布，到 Actions › Release 点 **Run workflow**。发版前不久在 `main` 上先试打一次最好：编译好的依赖会留下来，正式发布会更快。
 
 ## 许可证
 
