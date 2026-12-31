@@ -148,9 +148,9 @@ cp tools/pre-push .git/hooks/
 | `src-tauri/src/translate.rs` | 调用翻译和语音接口，检查返回的内容 |
 | `src-tauri/src/speech.rs` | Azure 和 Google Cloud 语音接口的不同之处 |
 | `src-tauri/src/local_model.rs` | 启动和关闭本机模型 |
-| `src-tauri/src/favorites.rs` | 保存收藏的句子 |
+| `src-tauri/src/favorites.rs` | 保存收藏的句子和单词 |
 | `src-tauri/src/main.rs` | 窗口、菜单栏图标、设置 |
-| `ui/` | 界面。文字在 `strings.js`，朗读在 `voice.js`，在线音色的挑选在 `online-voices.js`，服务商列表 `providers.js` 由脚本生成 |
+| `ui/` | 界面。文字在 `strings.js`，朗读在 `voice.js`，把句子拆成词在 `words.js`，在线音色的挑选在 `online-voices.js`，服务商列表 `providers.js` 由脚本生成 |
 | `plugin/` | 三种工具的 Hook，Windows 用其中的 `*.windows.json` |
 | `tools/smoke.mjs` | 在构建机器上检查装好的 App |
 

@@ -1,3 +1,4 @@
+use crate::favorites::Word;
 use crate::settings::Settings;
 use regex::Regex;
 use serde::Serialize;
@@ -137,12 +138,54 @@ pub async fn translate(
     settings: &Settings,
     text: &str,
 ) -> Result<Vec<String>, Failure> {
-    let mut body = json!({"model": endpoint.model, "messages": messages(settings, text)});
+    let answer = chat(http, endpoint, messages(settings, text)).await?;
+    sentences(&answer, &settings.target).ok_or(Failure::BadAnswer)
+}
+
+/// Explains a word or phrase of a sentence, given as what is before it, the word or a piece of it, and what follows.
+/// Also returns the words of the question it stands for. The question is empty when it is no longer known.
+pub async fn look_up(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    settings: &Settings,
+    place: &[String; 3],
+    question: &str,
+) -> Result<(Word, String), Failure> {
+    let (native, target) = (language(&settings.native), language(&settings.target));
+    let system = format!(
+        "You are the dictionary of a language-learning app. You get a {target} sentence with one piece marked \
+         [[like this]], and sometimes what its author first said in {native}. Explain the word or phrase at the mark, \
+         as it is used in this sentence. If the mark covers only a part of a word, take the whole word with its \
+         ending. If it covers several words, take exactly those and explain them together. Answer only with JSON:\n\
+         {{\"word\": \"the whole word, exactly as it is written in the sentence\", \"base\": \"its dictionary form, in \
+         {target} writing\", \"meaning\": \"its meaning here in {native}, as short as a dictionary entry\", \"note\": \
+         \"a short explanation in {native}, under ten words\", \"said\": \"the word of the original that it \
+         translates, copied exactly, or empty if there is none\"}}\n\
+         For example, for \"Then [[rol]]led it back.\" the word is \"rolled\", the base is \"roll back\", the meaning is \
+         the {native} for undoing a change, and \"said\" is the {native} verb in the original, nothing around it. For \
+         [[it]] in the same sentence, \"said\" is empty. For [[rolled it back]] the word is \"rolled it back\" and the \
+         base is \"roll back\"."
+    );
+    let [before, piece, after] = place;
+    let mut text = format!("Sentence: {before}[[{piece}]]{after}");
+    if !question.is_empty() {
+        text += &format!("\nOriginal: {question}");
+    }
+    let messages = json!([{"role": "system", "content": system}, {"role": "user", "content": text}]);
+    explanation(&chat(http, endpoint, messages).await?, place).ok_or(Failure::BadAnswer)
+}
+
+async fn chat(http: &reqwest::Client, endpoint: &Endpoint, messages: Value) -> Result<String, Failure> {
+    let mut body = json!({"model": endpoint.model, "messages": messages});
     body.as_object_mut().unwrap().extend(endpoint.extra.clone());
     let answer = post(http, endpoint, "chat/completions", &body).await?;
     let answer: Value = answer.json().await.map_err(|_| Failure::BadAnswer)?;
-    let content = answer["choices"][0]["message"]["content"].as_str().ok_or(Failure::BadAnswer)?;
-    sentences(content, &settings.target).ok_or(Failure::BadAnswer)
+    answer["choices"][0]["message"]["content"].as_str().map(without_thinking).ok_or(Failure::BadAnswer)
+}
+
+fn without_thinking(answer: &str) -> String {
+    static THINKING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<think>.*?(</think>|$)").unwrap());
+    THINKING.replace_all(answer, "").into()
 }
 
 /// Reads a sentence aloud. Returns a sound file the web view can play.
@@ -261,9 +304,7 @@ fn address(base: &str, path: &str) -> Result<reqwest::Url, Failure> {
 }
 
 fn sentences(answer: &str, target: &str) -> Option<Vec<String>> {
-    static THINKING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<think>.*?(</think>|$)").unwrap());
     static LIST_MARK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:[-*•]|\d+[.)])\s+").unwrap());
-    let answer = THINKING.replace_all(answer, "");
     let lines: Vec<String> = answer
         .lines()
         .map(|line| LIST_MARK.replace(line, "").trim().trim_matches(['"', '“', '”']).to_string())
@@ -276,14 +317,56 @@ fn sentences(answer: &str, target: &str) -> Option<Vec<String>> {
     (!lines.is_empty() && !wrong_language && !too_long).then_some(lines)
 }
 
+fn explanation(answer: &str, [before, piece, after]: &[String; 3]) -> Option<(Word, String)> {
+    let answer: Value = serde_json::from_str(answer.get(answer.find('{')?..=answer.rfind('}')?)?).ok()?;
+    let field = |name: &str| {
+        let text = answer[name].as_str().unwrap_or_default().trim();
+        if text.chars().count() > 120 { String::new() } else { text.to_string() }
+    };
+    // Some answers name another word or spell it differently. What is kept has to be in the sentence, at the mark.
+    let is_there = |word: &String| {
+        word.match_indices(piece.as_str())
+            .any(|(at, _)| before.ends_with(&word[..at]) && after.starts_with(&word[at + piece.len()..]))
+    };
+    let text = Some(field("word")).filter(is_there).unwrap_or_else(|| piece.clone());
+    // Small models write "osoi" for 遅い.
+    let useful = |base: &String| base.to_lowercase() != text.to_lowercase() && (text.is_ascii() || !base.is_ascii());
+    let base = Some(field("base")).filter(useful).unwrap_or_default();
+    let meaning = field("meaning");
+    (!meaning.is_empty()).then(|| (Word { text, base, meaning, note: field("note") }, field("said")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn a_word_is_explained_as_it_is_in_the_sentence() {
+        let place = ["それでもダメなら", "ロール", "バックして。"].map(String::from);
+        let read = |answer: Value| explanation(&format!("```json\n{answer}\n```"), &place);
+        let answer = |word: &str, base: &str| {
+            read(json!({"word": word, "base": base, "meaning": "回滚", "note": "退回之前的版本", "said": "回滚"}))
+                .unwrap()
+        };
+        let (word, said) = answer("ロールバック", "ロールバック");
+        assert_eq!((word.text.as_str(), word.base.as_str(), said.as_str()), ("ロールバック", "", "回滚"));
+        assert_eq!(answer("rollback", "").0.text, "ロール");
+        assert_eq!(answer("ロールする", "").0.text, "ロール");
+        assert_eq!(answer("ロールバックして", "ロールバックする").0.base, "ロールバックする");
+        assert_eq!(answer("ロール", "roll").0.base, "");
+        let phrase = ["If it still doesn't work, ", "roll it back", "."].map(String::from);
+        let shorter = r#"{"word": "roll back", "base": "roll back", "meaning": "回滚"}"#;
+        let (word, _) = explanation(shorter, &phrase).unwrap();
+        assert_eq!((word.text.as_str(), word.base.as_str()), ("roll it back", "roll back"));
+        assert_eq!(read(json!({"word": "ロール", "meaning": ""})), None);
+        assert_eq!(read(json!({"word": "ロール", "meaning": null})), None);
+        assert_eq!(explanation("I cannot help with that. }{", &place), None);
+    }
+
+    #[test]
     fn reads_sentences_from_messy_answers() {
-        let answer = "<think>\nhmm\n</think>\n1. Why is it slow?\n\n- \"Is it the index?\"\n";
-        assert_eq!(sentences(answer, "en").unwrap(), ["Why is it slow?", "Is it the index?"]);
+        let answer = without_thinking("<think>\nhmm\n</think>\n1. Why is it slow?\n\n- \"Is it the index?\"\n");
+        assert_eq!(sentences(&answer, "en").unwrap(), ["Why is it slow?", "Is it the index?"]);
         assert_eq!(sentences("a\nb\nc\nd", "en").unwrap().len(), 3);
         assert_eq!(sentences("2 tests failed.", "en").unwrap(), ["2 tests failed."]);
     }
@@ -291,7 +374,7 @@ mod tests {
     #[test]
     fn rejects_answers_that_are_not_sentences_to_learn() {
         assert_eq!(sentences("", "en"), None);
-        assert_eq!(sentences("<think>never finished", "en"), None);
+        assert_eq!(sentences(&without_thinking("<think>never finished"), "en"), None);
         assert_eq!(sentences("为什么这么慢？", "en"), None);
         assert!(sentences("データベースの問題かな？", "ja").is_some());
     }

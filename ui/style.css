@@ -37,14 +37,36 @@ section { display: none; flex: none; width: 476px; padding: 24px 92px 20px 28px;
 [data-view="read"] #read, [data-view="menu"] #menu, [data-view="settings"] #settings, [data-view="favorites"] #favorites, [data-view="problem"] #problem { display: block; }
 
 #lines { display: flex; flex-direction: column; gap: 10px; }
-#lines button { padding: 0; text-align: start; font-size: 27px; font-weight: 500; line-height: 1.28; letter-spacing: -0.015em; }
-#lines span { transition: color 140ms linear; }
+#lines > * { padding: 0; text-align: start; font-size: 27px; font-weight: 500; line-height: 1.28; letter-spacing: -0.015em; }
+#lines span { white-space: nowrap; transition: color 140ms linear; }
 #lines .later { color: var(--soft); }
+/* The same box for a word to read and a word to pick, so the text stays where it is. */
+#lines span > * { display: inline-block; padding: 0; font: inherit; letter-spacing: inherit; }
+#lines span button { background: linear-gradient(var(--soft), var(--soft)) center bottom / calc(100% - 4px) 2px no-repeat; }
+/* A picked word may be made of several pieces. `on` marks all but the last. */
+#lines .on, #lines [aria-pressed="true"] { border-radius: 6px; background: var(--ink); color: var(--bg); }
+#lines .on { border-radius: 6px 0 0 6px; }
+#lines .on button { background: none; }
+#lines .on + .on { border-radius: 0; }
+#lines .on + span button { border-radius: 0 6px 6px 0; box-shadow: 0 1px var(--ink), 0 -1px var(--ink); } /* as high as the pieces before it */
 #source { margin-top: 14px; font-size: 14px; line-height: 20px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
-.row { display: flex; gap: 8px; margin-top: 18px; }
+mark { margin: 0 3px; border-radius: 3px; background: var(--ink); color: var(--bg); box-shadow: 0 0 0 2px var(--ink); }
+
+#word { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; }
+#meaning { flex: 1; min-width: 0; padding-top: 6px; }
+#meaning b { font-size: 20px; }
+#pick-hint { align-self: center; margin-left: 6px; font-size: 14px; line-height: 20px; }
+/* A word, its dictionary form, what it means and a note. */
+.entry { line-height: 25px; overflow-wrap: anywhere; }
+.entry b { margin-right: 8px; font-weight: 500; }
+.entry p + p { margin-top: 2px; }
+.entry .soft { font-size: 14px; }
+
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .pill { height: 40px; padding: 0 18px; border-radius: 20px; background: var(--fill); font-size: 14px; white-space: nowrap; }
 .pill.main { padding: 0 20px; background: var(--ink); color: var(--bg); font-weight: 500; }
+.pill.main[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
 
 #menu { width: 320px; padding: 20px 12px 12px; }
 #status { text-wrap: balance; margin: 0 64px 12px 12px; font-size: 14px; line-height: 20px; }
@@ -56,8 +78,9 @@ section { display: none; flex: none; width: 476px; padding: 24px 92px 20px 28px;
 .item[aria-checked="true"] i { background: var(--ink); }
 .item[aria-checked="true"] i::before { background: var(--bg); transform: translateX(16px); }
 
-#settings { max-height: 100vh; padding: 20px 28px 22px; overflow-y: auto; }
-.tabs { display: flex; gap: 6px; margin: 0 72px 16px -4px; }
+#settings { max-height: 100vh; padding: 24px 28px 22px; overflow-y: auto; }
+.title { display: flex; align-items: center; gap: 2px; margin: -5px 72px 0 -12px; }
+.tabs { display: flex; gap: 6px; margin: 10px 0 16px -4px; }
 .tabs button, .choice button { border-radius: 20px; white-space: nowrap; }
 .tabs button { height: 40px; padding: 0 12px; font-size: 15px; font-weight: 500; }
 .choice { display: flex; padding: 3px; border-radius: 20px; background: var(--fill); }
@@ -103,15 +126,17 @@ form .note { margin-top: 16px; }
 @keyframes wait { from { opacity: 0.3; } to { opacity: 1; } }
 
 #favorites { padding-right: 28px; }
-#favorites h1 { margin-right: 72px; }
 #favorites .note { margin: 8px 72px 0 0; }
 #favorites .note:empty { display: none; }
-#kept { max-height: calc(min(820px, 100vh) - 160px); margin: 16px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+#favorites .choice { width: fit-content; margin-top: 14px; }
+#kept { max-height: calc(min(820px, 100vh) - 206px); margin: 8px 0 0; padding: 0; overflow-y: auto; list-style: none; }
 #kept:empty { display: none; }
 #kept li { display: flex; align-items: center; gap: 6px; padding: 12px 0; }
-#kept div { flex: 1; min-width: 0; margin-right: 10px; }
-#kept p { font-weight: 500; line-height: 1.4; text-wrap: pretty; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+#kept li > div { flex: 1; min-width: 0; margin-right: 10px; user-select: text; -webkit-user-select: text; }
+#kept li > div > p { font-weight: 500; line-height: 1.4; text-wrap: pretty; overflow-wrap: anywhere; }
 #kept small { display: flex; gap: 12px; margin-top: 4px; font-size: 13px; line-height: 18px; }
+#kept .entry + small { display: block; }
+#kept em { color: var(--ink); font-style: normal; }
 .icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 20px; }
 .icon:hover, .icon[data-state="playing"], .icon[data-state="preparing"] { background: var(--fill); }
 .mark path { stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }

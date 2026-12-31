@@ -2,6 +2,7 @@ import { azureRegion, azureUrl, onlineVoice, serviceAt, voicesFor } from './onli
 import { PROVIDERS, SPEECH } from './providers.js';
 import { UI_LANGUAGES, languageName, say as text, systemLanguage, uiLanguage } from './strings.js';
 import * as voice from './voice.js';
+import { find, words } from './words.js';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -13,9 +14,13 @@ const REST = 5000;
 
 let settings = await invoke('get_settings');
 let view = 'idle';
+let under = 'idle'; // what the menu covers: the card or nothing
 let near = false;
-let card = null; // { source, lines, lang, id }, with an id once saved
+let card = null; // { source, lines, lang, id, explained }, with an id once saved
+let picking = false; // whether the words of the card are buttons
+let picked = null; // the chosen word: { line, at, lang, lines, word, said, failure, id }
 let favorites = await invoke('get_favorites').catch(() => null); // null when the file is damaged
+let kept = 'sentences'; // the saved list that is shown, or 'words'
 let tab = 'language';
 // The pages shown, which may not be switched on yet.
 let engine = settings.engine;
@@ -34,8 +39,10 @@ const t = (key) => text(key, ui());
 
 function go(next) {
   if (['read', 'settings', 'favorites'].includes(view) && next !== view) hush();
+  if (picking && next !== 'read') pickWords(false);
   if ((view === 'settings') !== (next === 'settings')) invoke('accept_typing', { on: next === 'settings' });
   if (view === 'settings' && next !== 'settings' && settings.native_voice === false) invoke('ready'); // frees a speech model that was only being tried
+  if (!['menu', 'settings', 'favorites'].includes(next)) under = next === 'read' ? next : 'idle';
   view = next;
   document.body.dataset.view = next;
   if (next === 'settings') openTab('language');
@@ -44,6 +51,17 @@ function go(next) {
   draw();
   settle();
   rest();
+}
+
+const goesBack = () => picking || ['menu', 'settings', 'favorites'].includes(view);
+
+/** Goes back one level: from a word to its card, from a page to the menu, from the menu to what it covers. */
+function back() {
+  if (picking) {
+    hush();
+    pickWords(false);
+    rest();
+  } else go({ settings: 'menu', favorites: 'menu', menu: under }[view] ?? 'idle');
 }
 
 /** Keeps an open shape on the screen when its resting place is low. */
@@ -59,10 +77,10 @@ function reportShape() {
   invoke('set_shape', { shape: [box.left, box.top, box.right, box.bottom] });
 }
 
-/** Goes back to the edge by itself, unless the pointer is on it or it is still reading. */
+/** Goes back to the edge by itself, unless the pointer is on it, it is still reading or a word is being picked. */
 function rest() {
   clearTimeout(resting);
-  if (near || spoken || !['read', 'menu'].includes(view)) return;
+  if (near || spoken || picking || !['read', 'menu'].includes(view)) return;
   const time = view === 'read' ? Math.max(REST, card.lines.join('').length * 70) : REST;
   resting = setTimeout(() => go('idle'), time);
 }
@@ -85,7 +103,7 @@ function draw() {
   side.classList.toggle('asleep', settings.paused || view === 'problem' || document.activeElement?.type === 'password');
   look(...gaze());
   drawSound($('replay'), spoken ? 'playing' : '');
-  const label = view === 'idle' ? (card && !settings.paused ? 'last' : 'menu') : ['menu', 'settings'].includes(view) ? 'fold' : 'menu';
+  const label = view === 'idle' ? (card && !settings.paused ? 'last' : 'menu') : !goesBack() ? 'menu' : view === 'menu' && under === 'idle' ? 'fold' : 'back';
   eyes.setAttribute('aria-label', t(label));
 }
 
@@ -97,7 +115,8 @@ setInterval(() => {
 
 eyes.onclick = () => {
   if (view === 'idle') go(card && !settings.paused ? 'read' : 'menu');
-  else go(['menu', 'settings'].includes(view) ? 'idle' : 'menu');
+  else if (goesBack()) back();
+  else go('menu');
 };
 
 // A right click opens the menu from anywhere, so quitting is never far. In a text field it offers Paste.
@@ -133,34 +152,33 @@ eyes.onpointerdown = (down) => {
 
 // ---- The card ----
 
-function words(text, lang) {
-  const out = [];
-  for (const part of new Intl.Segmenter(lang, { granularity: 'word' }).segment(text)) {
-    if (part.isWordLike || !out.length) out.push({ at: part.index, text: part.segment });
-    else out.at(-1).text += part.segment;
-  }
-  return out;
+function showCard(next) {
+  card = { ...next, explained: {} };
+  $('last').disabled = false;
+  pickWords(false);
+  drawSaved();
 }
 
-function showCard(next) {
-  card = next;
+function drawLines() {
   $('lines').replaceChildren(...card.lines.map((line, i) => {
-    const button = document.createElement('button');
-    button.lang = card.lang;
-    button.dir = 'auto';
-    button.title = t('replayOne');
-    button.onclick = () => read(i, false);
-    button.append(...words(line, card.lang).map(({ at, text }) => {
+    const row = document.createElement(picking ? 'p' : 'button');
+    row.lang = card.lang;
+    row.dir = 'auto';
+    if (!picking) {
+      row.title = t('replayOne');
+      row.onclick = () => read(i, false);
+    }
+    row.append(...words(line, card.lang).flatMap(({ at, text, size }) => {
       const span = document.createElement('span');
       span.dataset.at = at;
-      span.textContent = text;
-      return span;
+      const word = document.createElement(picking ? 'button' : 'b');
+      word.textContent = text.slice(0, size);
+      if (picking) choosable(word, i, at, at + size);
+      span.append(...(size ? [word] : []), text.slice(size));
+      return [span, '\u200b']; // a line may end here, and nowhere else
     }));
-    return button;
+    return row;
   }));
-  $('source').textContent = card.source;
-  $('last').disabled = false;
-  drawSaved();
 }
 
 function drawSaved() {
@@ -252,35 +270,185 @@ $('save').onclick = async () => {
   drawSaved();
 };
 
+// ---- Picking a word ----
+
+let drag = null; // the word a press began on, and how far it has been dragged: { line, at, end, from, to }
+
+/** A press picks one word. Dragging over several, or a press with Shift, picks everything in between. */
+function choosable(word, line, at, end) {
+  word.onclick = ({ shiftKey }) => {
+    if (shiftKey && picked?.line === line) pick(line, Math.min(picked.from, at), Math.max(picked.to, end));
+    else pick(line, at, end);
+  };
+  word.onpointerdown = () => { drag = { line, at, end }; };
+  word.onpointerenter = ({ buttons }) => {
+    if (!buttons || drag?.line !== line) return;
+    drag.from = Math.min(drag.at, at);
+    drag.to = Math.max(drag.end, end);
+    lightWords(line, drag.from, drag.to);
+  };
+}
+addEventListener('pointerup', () => {
+  if (picking && drag?.to - drag?.from > drag?.end - drag?.at) pick(drag.line, drag.from, drag.to); // or else it is a click
+  drag = null;
+});
+
+/** Turns the words of the card into buttons, or the card back into sentences to listen to. */
+function pickWords(on) {
+  picking = on;
+  picked = null;
+  $('card-row').hidden = on;
+  $('word-row').hidden = !on;
+  drawLines();
+  drawWord();
+  draw();
+}
+
+/** Asks what the word at `at` means. It may be longer than `text`, which is only what `words` made of it. */
+const lookUp = (line, at, text, lang, question) => invoke('explain_word', { place: [line.slice(0, at), text, line.slice(at + text.length)], lang, question });
+
+async function pick(line, at, end) {
+  hush();
+  const { lang, source, explained } = card, text = card.lines[line].slice(at, end), mine = picked = { line, at, lang, lines: [card.lines[line]], word: { text } };
+  const place = `${line} ${at} ${end}`;
+  drawWord();
+  readFrom($('say-word'), text, lang);
+  try {
+    [mine.word, mine.said] = await (explained[place] ??= lookUp(mine.lines[0], at, text, lang, source));
+    if (isSaved(mine)) keep(mine, true); // it was saved before its meaning was known
+  } catch (failure) {
+    delete explained[place]; // the next press tries again
+    mine.failure = failure;
+  }
+  if (picked === mine) drawWord();
+}
+
+function drawWord() {
+  const { word, lines, line, at, said, failure } = picked ?? {};
+  if (picked) {
+    picked.from = lines[0].lastIndexOf(word.text, at);
+    picked.to = picked.from + word.text.length;
+  }
+  lightWords(line, picked?.from, picked?.to);
+  drawSource(said);
+  $('word').hidden = $('keep-word').hidden = !picked;
+  $('pick-hint').hidden = Boolean(picked);
+  if (picked) {
+    picked.id ??= favorites?.find((each) => each.word?.text === word.text && each.lines[0] === lines[0])?.id;
+    describe($('meaning'), word, picked.lang, failure ? t('noMeaning') + t(failure) : t('lookingUp'));
+    drawKeepWord();
+  }
+  settle();
+}
+
+function lightWords(line, from, to) {
+  [...$('lines').children].forEach((row, i) => {
+    for (const span of row.children) {
+      const start = Number(span.dataset.at), inside = i === line && start >= from && start < to;
+      span.classList.toggle('on', inside && start + span.textContent.length < to);
+      span.querySelector('button')?.setAttribute('aria-pressed', inside);
+    }
+  });
+}
+
+function drawKeepWord() {
+  const saved = isSaved(picked);
+  $('keep-word').textContent = t(saved ? 'saved' : 'save');
+  $('keep-word').setAttribute('aria-pressed', saved);
+  $('keep-word').disabled = !favorites;
+}
+
+/** Shows the question, with the words lit that the picked one stands for. */
+function drawSource(said) {
+  const { source } = card, from = find(source, said);
+  if (from < 0) {
+    $('source').textContent = source;
+    return;
+  }
+  const mark = document.createElement('mark');
+  mark.textContent = said;
+  const start = (at) => $('source').replaceChildren((at ? '…' : '') + source.slice(at, from), mark, source.slice(from + said.length));
+  start(0);
+  // Only two lines of a long question are visible.
+  if (mark.getBoundingClientRect().bottom > $('source').getBoundingClientRect().bottom + 2) start(Math.max(0, from - 8));
+}
+
+/** Fills a node with a word and its meaning, or with `instead` while that is not known. */
+function describe(node, { text, base, meaning, note }, lang, instead) {
+  node.className = 'entry';
+  node.innerHTML = '<p><b></b><span class="soft"></span></p><p><span></span> <span class="soft"></span></p>';
+  const [name, form, means, more] = node.querySelectorAll('b, span');
+  name.textContent = text;
+  name.lang = form.lang = lang;
+  form.textContent = base ? `${t('baseForm')} ${base}` : '';
+  means.textContent = meaning || instead;
+  means.classList.toggle('soft', !meaning);
+  more.textContent = note ?? '';
+}
+
+// The pressed button disappears. Whoever pressed it with the keyboard (no `detail`) goes on from the next one.
+$('pick').onclick = ({ detail }) => {
+  hush();
+  pickWords(true);
+  if (!detail) $('lines').querySelector('button')?.focus();
+};
+$('picked').onclick = ({ detail }) => {
+  back();
+  if (!detail) $('pick').focus();
+};
+$('say-word').onclick = () => readFrom($('say-word'), picked.word.text, picked.lang);
+$('keep-word').onclick = async () => {
+  const mine = picked;
+  mine.id ??= Date.now();
+  await keep(mine, !isSaved(mine));
+  if (picked) drawKeepWord();
+};
+
 // ---- Favorites ----
 
 const isSaved = (entry) => Boolean(entry?.id && favorites?.some((each) => each.id === entry.id));
 
-async function keep({ id, lang, lines }, on) {
-  const others = favorites.filter((each) => each.id !== id);
-  const list = on ? [...others, { id, lang, lines }].sort((a, b) => b.id - a.id) : others;
-  await invoke('save_favorites', { list });
-  favorites = list;
+let saving = Promise.resolve();
+
+/** One at a time, because a meaning can arrive while something else is being saved. */
+function keep(entry, on) {
+  const save = async () => {
+    const { id, lang, lines, word } = entry;
+    const others = favorites.filter((each) => each.id !== id);
+    const list = on ? [...others, { id, lang, lines, word }].sort((a, b) => b.id - a.id) : others;
+    await invoke('save_favorites', { list });
+    favorites = list;
+  };
+  return saving = saving.then(save, save);
 }
 
 /** A removed one stays in view until the list is closed, so a slip can be undone. */
 function drawFavorites() {
-  $('no-favorites').textContent = !favorites ? t('favoritesBroken') : favorites.length ? '' : t('noFavorites');
+  const shown = (favorites ?? []).filter((entry) => Boolean(entry.word) === (kept === 'words'));
+  for (const node of all('[data-list]')) node.setAttribute('aria-pressed', node.dataset.list === kept);
+  $('no-favorites').textContent = !favorites ? t('favoritesBroken') : shown.length ? '' : t(kept === 'words' ? 'noWords' : 'noFavorites');
   const day = new Intl.DateTimeFormat(ui(), { dateStyle: 'medium' });
-  $('kept').replaceChildren(...(favorites ?? []).map((entry) => {
+  const unknown = [];
+  $('kept').replaceChildren(...shown.map((entry) => {
     const row = document.createElement('li');
     row.innerHTML = `<div><p></p><small class="soft"><span></span><span></span></small></div>
       <button class="icon" data-sound="tryVoice"></button>
       <button class="icon mark" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 3.5h9v13L10 13l-4.5 3.5z"/></svg></button>`;
     const [text, sound, mark] = [row.querySelector('p'), ...row.querySelectorAll('button')];
-    text.append(...entry.lines.flatMap((line) => [document.createElement('br'), line]).slice(1));
-    text.lang = entry.lang;
-    text.dir = 'auto';
-    const [language, date] = row.querySelectorAll('small span');
-    language.textContent = languageName(entry.lang, ui());
-    date.textContent = day.format(entry.id);
+    if (entry.word) {
+      const show = (instead) => drawKeptWord(row.firstElementChild, entry, instead);
+      show(t('lookingUp'));
+      if (!entry.word.meaning) unknown.push([entry, show]);
+    } else {
+      text.append(...entry.lines.flatMap((line) => [document.createElement('br'), line]).slice(1));
+      text.lang = entry.lang;
+      text.dir = 'auto';
+      const [language, date] = row.querySelectorAll('small span');
+      language.textContent = languageName(entry.lang, ui());
+      date.textContent = day.format(entry.id);
+    }
     drawSound(sound);
-    sound.onclick = () => readFrom(sound, entry.lines.join(' '), entry.lang);
+    sound.onclick = () => readFrom(sound, entry.word?.text ?? entry.lines.join(' '), entry.lang);
     const drawMark = () => {
       mark.setAttribute('aria-pressed', isSaved(entry));
       mark.title = mark.ariaLabel = t(isSaved(entry) ? 'unsave' : 'save');
@@ -293,6 +461,50 @@ function drawFavorites() {
     };
     return row;
   }));
+  lookUpAgain(unknown);
+}
+
+function drawKeptWord(node, { word, lang, lines: [line] }, instead) {
+  const entry = document.createElement('div'), sentence = document.createElement('small'), name = document.createElement('em');
+  const from = line.indexOf(word.text);
+  describe(entry, word, lang, instead);
+  name.textContent = word.text;
+  sentence.className = 'soft';
+  sentence.lang = lang;
+  sentence.dir = 'auto';
+  sentence.append(line.slice(0, from), name, line.slice(from + word.text.length));
+  node.replaceChildren(entry, sentence);
+}
+
+let round = 0;
+
+/** Tries once more for the words that were saved without a meaning. */
+async function lookUpAgain(entries) {
+  const mine = ++round;
+  let stop = settings.paused;
+  for (const [entry, show] of entries) {
+    if (mine !== round) return; // the list was drawn again
+    const [line] = entry.lines, { text } = entry.word;
+    try {
+      if (stop) throw stop;
+      [entry.word] = await lookUp(line, line.indexOf(text), text, entry.lang, '');
+      if (isSaved(entry)) keep(entry, true);
+      show();
+    } catch (failure) {
+      show(t('noMeaningYet'));
+      stop = failure !== 'bad_answer'; // anything else would go wrong for the next word too
+    }
+    settle();
+  }
+}
+
+for (const node of all('[data-list]')) {
+  node.onclick = () => {
+    hush();
+    kept = node.dataset.list;
+    drawFavorites();
+    settle();
+  };
 }
 
 // ---- Menu and settings ----
@@ -648,7 +860,7 @@ await Promise.all([
   listen('thinking', unlessBusy(() => go('think'))),
   listen('nothing', unlessBusy(() => view === 'think' && go('idle'))),
   listen('problem', unlessBusy(showProblem)),
-  listen('menu', () => go(view === 'menu' ? 'idle' : 'menu')),
+  listen('menu', () => (view === 'menu' ? back() : go('menu'))),
   listen('agents', findAgents),
   listen('near', (event) => { near = event.payload; draw(); rest(); }),
   listen('card', (event) => {
@@ -660,7 +872,7 @@ await Promise.all([
     if (settings.sound) setTimeout(() => view === 'read' && read(0, true), 380);
   }),
 ]);
-addEventListener('keydown', (event) => event.key === 'Escape' && go('idle'));
+addEventListener('keydown', (event) => event.key === 'Escape' && back());
 addEventListener('resize', settle);
 speechSynthesis.onvoiceschanged = drawSettings;
 new ResizeObserver(reportShape).observe(side);

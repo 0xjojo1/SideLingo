@@ -10,7 +10,7 @@ mod speech;
 mod translate;
 
 use agents::Computer;
-use favorites::Favorite;
+use favorites::{Favorite, Word};
 use local_model::{LocalModel, voice_model};
 use question::Question;
 use serde_json::{Map, Value, json};
@@ -24,7 +24,7 @@ use tauri::async_runtime::{JoinHandle, spawn};
 use tauri::ipc::Response;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-use translate::{Endpoint, Failure, on_this_computer, speak, translate};
+use translate::{Endpoint, Failure, look_up, on_this_computer, speak, translate};
 
 const WINDOW_WIDTH: f64 = 540.0;
 
@@ -361,6 +361,19 @@ fn open_agent_page(id: Option<String>) {
 }
 
 #[tauri::command]
+async fn explain_word(
+    state: State<'_, App>,
+    place: [String; 3],
+    lang: String,
+    question: String,
+) -> Result<(Word, String), Failure> {
+    let endpoint = state.endpoint().await?;
+    // A saved word may be in a language learned before.
+    let settings = Settings { target: lang, ..state.settings() };
+    look_up(&state.http, &endpoint, &settings, &place, &question).await
+}
+
+#[tauri::command]
 fn get_favorites() -> Result<Vec<Favorite>, String> {
     favorites::load().map_err(|error| error.to_string())
 }
@@ -472,6 +485,7 @@ fn main() {
             get_agents,
             connect_agent,
             open_agent_page,
+            explain_word,
             get_favorites,
             save_favorites,
             set_shape,

@@ -112,9 +112,11 @@ under Settings > Translation and Settings > Voice.
 
 | Do this to the eyes | To |
 | --- | --- |
-| **Click** | See the last sentences again |
+| **Click** | See the last sentences again, or go back from an open page |
 | **Drag** | Move them out of the way |
-| **Right-click** | Open settings and saved sentences, pause, mute or quit |
+| **Right-click** | Open settings and what you saved, pause, mute or quit |
+
+Don't know a word on the card? Press **Words**, then the word, or drag over several. You hear it and see what it means, and which part of your question it stands for. **Save** keeps it together with its sentence.
 
 ## Nothing showing up?
 
@@ -129,9 +131,9 @@ You see the sentence but hear nothing? Your computer may have no voice for that 
 
 ## Your questions stay yours
 
-- **Where they go:** only to the translation service you choose, or nowhere with local models. A speech service gets the sentence to read, never your question.
+- **Where they go:** only to the translation service you choose, or nowhere with local models. Looking up a word asks that service once more. A speech service gets the sentence to read, never your question.
 - **What is removed first:** code blocks, file paths and pasted tags. A question that seems to hold a password or key is dropped. This works by rules, so it can't catch every secret.
-- **What is stored:** your settings and the sentences you save. Never your questions, not even in a log. API keys are in the system keychain.
+- **What is stored:** your settings, and the sentences and words you save. Never your questions, not even in a log. API keys are in the system keychain.
 - **What it can see:** your questions to the agent. Not its answers, and not your screen.
 
 ## More
