@@ -50,9 +50,33 @@ Reviews go by this list. **Must** means a pull request is not merged without it.
 ### Pull requests and commits (must)
 
 - One topic per pull request. If it grows past about 400 changed lines, not counting generated files, split it or ask first.
-- Name branches after what they do: `fix-azure-region`, `add-dutch`.
-- Titles and commits are in English, start with a verb and say what changes: `Fix the voice after switching languages`. No full stop, no prefix such as `feat:`, at most 72 letters.
+- Titles and commits are in English.
 - All checks are green, and the pull request says on which system you tried it.
+
+### Titles and commits (recommended)
+
+We like [Conventional Commits](https://www.conventionalcommits.org). Nothing is turned down for its title: a maintainer adjusts it when merging.
+
+```text
+type(scope): what changes
+```
+
+| Type | For | Example |
+| --- | --- | --- |
+| `feat` | Something new for the user | `feat(voice): add Azure and Google Cloud` |
+| `fix` | A bug | `fix(voice): keep the Azure region after reopening settings` |
+| `docs` | Guides and READMEs only | `docs: explain local models in one prompt` |
+| `perf` | Faster or smaller | `perf(translate): reuse the connection` |
+| `refactor` | Same behavior, better code | `refactor(ui): move voice choice to its own file` |
+| `test` | Tests only | `test(hook): cover long questions` |
+| `build` | Installers, dependencies, GitHub Actions | `build: add an installer for Windows on ARM` |
+| `chore` | Anything else | `chore: refresh the provider list` |
+
+- The scope is optional. The usual ones are `voice`, `translate`, `hook`, `ui`, `install` and `i18n`.
+- Write it as an order ("add", not "added"), with no full stop and at most 72 characters.
+- If people have to do something after updating, add a `!`, as in `feat(hook)!: move the socket`, and say what in the description.
+- Branches can start the same way: `fix/azure-region`, `feat/dutch`.
+- The description says why. End it with `Fixes #12` if it closes an issue.
 
 ### Tests (must)
 
@@ -136,7 +160,7 @@ Please don't open an issue. [Report it privately](https://github.com/0xjojo1/Sid
 
 ## For maintainers
 
-- Merge with **Squash and merge**, once the checks are green. The title becomes a line in the release notes, so make it say what changed.
+- Merge with **Squash and merge**, once the checks are green. The title becomes the commit and a line in the release notes, so correct it first if needed. `feat` raises the middle number of the version, `fix` the last one.
 - Before a release, refresh the providers with `node tools/providers.mjs`. Translation providers come from [models.dev](https://models.dev). The speech ones are listed in the script, with Microsoft Azure and Google Cloud first.
 - To release, raise the version in `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` and the three `plugin.json` files, then push a tag such as `v0.2.0`. The installers for Mac (Apple and Intel chips) and Windows (x64 and ARM) appear under Releases.
 

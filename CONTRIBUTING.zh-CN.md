@@ -50,9 +50,33 @@
 ### PR 和提交（必须）
 
 - 一个 PR 只做一件事。除去自动生成的文件，改动超过大约 400 行，就拆开或先问一声。
-- 分支名写清楚做什么：`fix-azure-region`、`add-dutch`。
-- 标题和提交说明用英文，动词开头，说清楚改了什么：`Fix the voice after switching languages`。末尾不加句号，不加 `feat:` 这类前缀，不超过 72 个字符。
+- 标题和提交说明统一用英文。
 - 所有检查都通过，并在 PR 里写明在哪个系统上试过。
+
+### 标题和提交的写法（推荐）
+
+推荐用[约定式提交](https://www.conventionalcommits.org/zh-hans/)。不强制，不会因为标题格式拒绝 PR，维护者合并时会顺手调整。
+
+```text
+类型(范围): 改了什么
+```
+
+| 类型 | 用于 | 例子 |
+| --- | --- | --- |
+| `feat` | 用户能用到的新东西 | `feat(voice): add Azure and Google Cloud` |
+| `fix` | 修 Bug | `fix(voice): keep the Azure region after reopening settings` |
+| `docs` | 只改文档 | `docs: explain local models in one prompt` |
+| `perf` | 更快或更小 | `perf(translate): reuse the connection` |
+| `refactor` | 行为不变，代码更好 | `refactor(ui): move voice choice to its own file` |
+| `test` | 只改测试 | `test(hook): cover long questions` |
+| `build` | 安装包、依赖、GitHub Actions | `build: add an installer for Windows on ARM` |
+| `chore` | 其他杂项 | `chore: refresh the provider list` |
+
+- 范围可以不写。常用的有：`voice`、`translate`、`hook`、`ui`、`install`、`i18n`。
+- 动词原形开头（写 add，不写 added），末尾不加句号，不超过 72 个字符。
+- 如果用户更新后需要自己做点什么，加一个 `!`，例如 `feat(hook)!: move the socket`，并在正文里写清楚要做什么。
+- 分支名可以用同样的开头：`fix/azure-region`、`feat/dutch`。
+- 正文写为什么要改。能关闭某个 Issue 的话，最后写上 `Fixes #12`。
 
 ### 测试（必须）
 
@@ -136,7 +160,7 @@ cp tools/pre-push .git/hooks/
 
 ## 给维护者
 
-- 检查全部通过后，用 **Squash and merge** 合并。标题会出现在发布说明里，所以要写清楚改了什么。
+- 检查全部通过后，用 **Squash and merge** 合并。标题会成为提交说明，也会出现在发布说明里，不合适就先改好。有 `feat` 就升版本号的中间一位，只有 `fix` 就升最后一位。
 - 发布前运行 `node tools/providers.mjs` 更新服务商。翻译服务商来自 [models.dev](https://models.dev)，语音服务商写在脚本里，Microsoft Azure 和 Google Cloud 排在最前面。
 - 发布新版时，先改 `tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 和三个 `plugin.json` 里的版本号，再推送 `v0.2.0` 这样的标签。Mac（苹果芯片和 Intel）和 Windows（x64 和 ARM）的安装包会出现在 Releases 里。
 
