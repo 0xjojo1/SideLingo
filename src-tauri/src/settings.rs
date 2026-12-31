@@ -5,6 +5,7 @@ use std::{fs, io, path::PathBuf};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Empty until the interface fills in the system's language on first launch.
     pub native: String,
     pub target: String,
     pub ui: String,
@@ -33,7 +34,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            native: "zh".into(),
+            native: String::new(),
             target: "en".into(),
             ui: "auto".into(),
             level: "natural".into(),

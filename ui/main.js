@@ -1,5 +1,5 @@
 import { PROVIDERS, SPEECH } from './providers.js';
-import { UI_LANGUAGES, languageName, say as text, uiLanguage } from './strings.js';
+import { UI_LANGUAGES, languageName, say as text, systemLanguage, uiLanguage } from './strings.js';
 import * as voice from './voice.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -563,4 +563,8 @@ new ResizeObserver(reportShape).observe(side);
 side.addEventListener('transitionend', reportShape);
 drawSettings();
 go('idle');
+if (!settings.native) { // first launch
+  const native = systemLanguage(Object.keys(voice.LANGUAGES));
+  change(native === settings.target ? { native, target: 'zh' } : { native });
+}
 invoke('ready');

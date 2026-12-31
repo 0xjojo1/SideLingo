@@ -89,12 +89,13 @@ const TEXT = {
   key_not_saved: ['密钥没能存进系统钥匙串，没有启用', '金鑰沒能存進系統鑰匙圈，沒有啟用', 'The key could not be stored safely, so nothing was changed', 'キーを安全に保存できなかったため、有効にしていません', '키를 안전하게 저장하지 못해 켜지 않았습니다'],
 };
 
-export function uiLanguage(choice) {
-  if (UI_LANGUAGES.includes(choice)) return choice;
-  const system = navigator.language;
+export function systemLanguage(codes, system = navigator.language) {
   if (/^zh-(Hant|TW|HK|MO)/i.test(system)) return 'zh-Hant';
-  return UI_LANGUAGES.find((code) => system.startsWith(code)) ?? 'en';
+  const [code] = system.split('-');
+  return codes.includes(code) ? code : 'en';
 }
+
+export const uiLanguage = (choice) => UI_LANGUAGES.includes(choice) ? choice : systemLanguage(UI_LANGUAGES);
 
 export const say = (key, ui) => TEXT[key][UI_LANGUAGES.indexOf(ui)];
 
