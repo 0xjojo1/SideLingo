@@ -1,10 +1,9 @@
-# Tests and builds every change. A version tag such as v0.1.0 also publishes the installers as a release.
-name: Build
+# A version tag such as v0.1.0 tests, builds and publishes the installers. Pull requests are checked by check.yml.
+# "Run workflow" on the Actions page does the same for a branch, without publishing.
+name: Release
 on:
   push:
-    branches: [main]
     tags: ['v*']
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -37,19 +36,8 @@ jobs:
           grep -F "\"version\": \"${GITHUB_REF_NAME#v}\"" src-tauri/tauri.conf.json
       - if: runner.os == 'macOS'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      # Not for a tag: a new Rust version may bring new complaints, and those should not stop a release.
-      - name: Check the style
-        if: runner.os == 'macOS' && github.ref_type != 'tag'
-        run: |
-          cargo fmt --manifest-path src-tauri/Cargo.toml --check
-          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: node --test tools/*.test.mjs
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-        env:
-          RUSTFLAGS: -D warnings
       - run: npx --yes @tauri-apps/cli@2 build --ci ${{ matrix.args }}
       # Not Tauri's own disk image: that one drives the Finder and fails now and then.
       - name: Pack the Mac installer
@@ -98,6 +86,10 @@ jobs:
         with:
           path: out
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+      # The release is there already if it was made on github.com. Then it only gets the files.
+      - run: |
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --generate-notes ||
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

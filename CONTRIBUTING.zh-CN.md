@@ -21,7 +21,7 @@
 
 **4. 自己先检查。** 对照[规范](#规范)看一遍，跑下面的测试，再在真正的 App 里试一下。
 
-**5. 提交 PR。** 写清楚用户会感觉到什么变化、你怎么测的。看得见的改动请附图。GitHub 会自动在 Mac 和 Windows 上测试并打包。如果是你的第一个 PR，需要维护者点一下才会开始。
+**5. 提交 PR。** 写清楚用户会感觉到什么变化、你怎么测的。看得见的改动请附图。GitHub 会自动在 Mac 和 Windows 上检查格式、跑测试。如果是你的第一个 PR，需要维护者点一下才会开始。
 
 **6. 审查。** 每个改动都会有维护者看，可能会请你调整。直接追加提交就行，合并时会压成一个。一周没回复的话，留言提醒一下。
 
@@ -162,7 +162,7 @@ cp tools/pre-push .git/hooks/
 
 - 检查全部通过后，用 **Squash and merge** 合并。标题会成为提交说明，也会出现在发布说明里，不合适就先改好。有 `feat` 就升版本号的中间一位，只有 `fix` 就升最后一位。
 - 发布前运行 `node tools/providers.mjs` 更新服务商。翻译服务商来自 [models.dev](https://models.dev)，语音服务商写在脚本里，Microsoft Azure 和 Google Cloud 排在最前面。
-- 发布新版时，先改 `tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 和三个 `plugin.json` 里的版本号，再推送 `v0.2.0` 这样的标签。Mac（苹果芯片和 Intel）和 Windows（x64 和 ARM）的安装包会出现在 Releases 里。
+- 发布新版时，先改 `tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 和三个 `plugin.json` 里的版本号，再推送 `v0.2.0` 这样的标签。Mac（苹果芯片和 Intel）和 Windows（x64 和 ARM）的安装包大约 15 分钟后出现在 Releases 里。平时不会打包。想试打一次又不发布，到 Actions › Release 点 **Run workflow**。
 
 ## 许可证
 
