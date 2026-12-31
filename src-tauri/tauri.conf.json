@@ -16,6 +16,14 @@
     "active": true,
     "targets": ["app", "nsis"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "resources": {
+      "../.claude-plugin/marketplace.json": "agents/.claude-plugin/marketplace.json",
+      "../plugin/.claude-plugin/plugin.json": "agents/plugin/.claude-plugin/plugin.json",
+      "../plugin/.codex-plugin/plugin.json": "agents/plugin/.codex-plugin/plugin.json",
+      "../plugin/.antigravity-plugin/plugin.json": "agents/plugin/.antigravity-plugin/plugin.json",
+      "../plugin/hooks.json": "agents/plugin/hooks.json",
+      "../plugin/hooks/hooks.json": "agents/plugin/hooks/hooks.json"
+    },
     "macOS": { "minimumSystemVersion": "13.0", "signingIdentity": "-" }
   }
 }

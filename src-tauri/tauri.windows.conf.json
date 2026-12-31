@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "../plugin/hooks.json": null,
+      "../plugin/hooks/hooks.json": null,
+      "../plugin/hooks.windows.json": "agents/plugin/hooks.json",
+      "../plugin/hooks/hooks.windows.json": "agents/plugin/hooks/hooks.json"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cmd.exe",
+            "args": ["/d", "/c", "cd /d %LOCALAPPDATA%\\SideLingo 2>nul && .\\sidelingo.exe hook || exit 0"],
+            "commandWindows": "cd /d %LOCALAPPDATA%\\SideLingo 2>nul && .\\sidelingo.exe hook || exit 0",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

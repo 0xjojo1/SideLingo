@@ -1,0 +1,11 @@
+{
+  "sidelingo": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "cd /d %LOCALAPPDATA%\\SideLingo 2>nul && .\\sidelingo.exe hook antigravity || echo {}",
+        "timeout": 5
+      }
+    ]
+  }
+}

@@ -42,9 +42,20 @@ re!(QUOTED_PATH, r#"@?"[^"\n]*[/\\][^"\n]*""#);
 re!(PATH, r"@?(?:[A-Za-z]:)?[A-Za-z0-9_.~-]*(?:[/\\][A-Za-z0-9_.@-]+){2,}[/\\]?");
 re!(SPACES, r"\s+");
 // `(?-u:\b)` so that a key glued to Chinese text ("这个sk-…") still counts as starting a word.
-re!(KEY_PREFIX, r"(?-u:\b)(?:(?:sk|pk|rk|ghp|gho|ghs|hf|xox[a-z]|glpat|github_pat)[-_][A-Za-z0-9_-]{8,}|(?:AKIA|AIza|eyJ)[A-Za-z0-9_-]{12,})");
+re!(
+    KEY_PREFIX,
+    r"(?-u:\b)(?:(?:sk|pk|rk|ghp|gho|ghs|hf|xox[a-z]|glpat|github_pat)[-_][A-Za-z0-9_-]{8,}|(?:AKIA|AIza|eyJ)[A-Za-z0-9_-]{12,})"
+);
 re!(PRIVATE_KEY, r"-----BEGIN [A-Z ]*PRIVATE KEY");
-re!(NAMED_SECRET, r#"(?i)(?:password|passwd|pwd|secret|token|api[ _-]?key|密码|口令|密钥|令牌)["']?\s*(?:是|为|[:=：])\s*["']?[!-~]{6,}"#);
+re!(
+    NAMED_SECRET,
+    r#"(?i)(?:password|passwd|pwd|secret|token|api[ _-]?key|密码|口令|密钥|令牌)["']?\s*(?:是|为|[:=：])\s*["']?[!-~]{6,}"#
+);
+// "is" also starts ordinary sentences ("the password is incorrect"), so what follows has to look like a secret.
+re!(
+    SPOKEN_SECRET,
+    r#"(?i)(?:password|passwd|pwd|secret|token|api[ _-]?key)\s+is\s+(?:["'`][!-~]{6,}|[!-~]*(?:[a-z][!-~]*[0-9]|[0-9][!-~]*[a-z]|[0-9]{4}))"#
+);
 re!(LONG_NUMBER, r"[0-9]{15,}");
 re!(LONG_RUN, r"[A-Za-z0-9+_=-]{32,}");
 
@@ -112,7 +123,7 @@ fn without_tagged_blocks(text: &str) -> String {
 }
 
 fn contains_secret(text: &str) -> bool {
-    [&KEY_PREFIX, &PRIVATE_KEY, &NAMED_SECRET, &LONG_NUMBER].iter().any(|re| re.is_match(text))
+    [&KEY_PREFIX, &PRIVATE_KEY, &NAMED_SECRET, &SPOKEN_SECRET, &LONG_NUMBER].iter().any(|re| re.is_match(text))
         // Any long run mixing letters and digits may be a key. Commit hashes go too, which is fine.
         || LONG_RUN.find_iter(text).any(|run| {
             let run = run.as_str();
@@ -149,7 +160,8 @@ mod tests {
     #[test]
     fn reads_both_clients() {
         let claude = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt_id": "p", "prompt": "为什么这么慢"});
-        let codex = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "turn_id": "t", "prompt": "为什么这么慢"});
+        let codex =
+            json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "turn_id": "t", "prompt": "为什么这么慢"});
         assert_eq!(Question::from_hook(&event(claude), "zh").unwrap().id, "s/p");
         assert_eq!(Question::from_hook(&event(codex), "zh").unwrap().id, "s/t");
     }
@@ -157,13 +169,19 @@ mod tests {
     #[test]
     fn reads_antigravity_once_per_question() {
         let call = |n: u32, input: &str| {
-            Question::from_hook(&event(json!({"hookEventName": "PreInvocation", "conversationId": "c", "rootConversationId": "c", "invocationNum": n, "lastUserInput": input})), "zh")
+            Question::from_hook(
+                &event(
+                    json!({"hookEventName": "PreInvocation", "conversationId": "c", "rootConversationId": "c", "invocationNum": n, "lastUserInput": input}),
+                ),
+                "zh",
+            )
         };
         let first = call(0, "为什么这么慢").unwrap();
         assert_eq!(first.text, "为什么这么慢");
         assert_eq!(call(1, "为什么这么慢").unwrap().id, first.id);
         assert_ne!(call(0, "那先加个索引").unwrap().id, first.id);
-        let wrapped = "<USER_REQUEST>\n为什么这么慢\n</USER_REQUEST><ADDITIONAL_METADATA>现在的时间是</ADDITIONAL_METADATA>";
+        let wrapped =
+            "<USER_REQUEST>\n为什么这么慢\n</USER_REQUEST><ADDITIONAL_METADATA>现在的时间是</ADDITIONAL_METADATA>";
         assert_eq!(call(0, wrapped).unwrap().text, "为什么这么慢");
         let subagent = json!({"hookEventName": "PreInvocation", "conversationId": "c2", "rootConversationId": "c", "lastUserInput": "检查一下所有的测试"});
         assert_eq!(Question::from_hook(&event(subagent), "zh"), None);
@@ -199,7 +217,8 @@ mod tests {
 
     #[test]
     fn skips_what_is_not_worth_learning() {
-        for prompt in ["/loop 每五分钟检查一次部署", "继续", "fix the login bug please", "```\n只有代码块里有中文\n```"] {
+        for prompt in ["/loop 每五分钟检查一次部署", "继续", "fix the login bug please", "```\n只有代码块里有中文\n```"]
+        {
             assert_eq!(clean(prompt, "zh"), None, "{prompt}");
         }
     }
@@ -217,6 +236,15 @@ mod tests {
         ] {
             assert_eq!(clean(prompt, "zh"), None, "{prompt}");
         }
+        for prompt in [
+            "my password is hunter2secret please log in",
+            "the api key is \"abcdefgh\" can you try it",
+            "the password is 123456 for the test account",
+        ] {
+            assert_eq!(clean(prompt, "en"), None, "{prompt}");
+        }
+        assert!(clean("why does it say the password is incorrect", "en").is_some());
+        assert!(clean("the token is expired, please refresh it", "en").is_some());
     }
 
     #[test]

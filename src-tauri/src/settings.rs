@@ -35,6 +35,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
+        let model_path = dirs::home_dir().unwrap_or_default().join("models/Qwen3.5-4B/Qwen3.5-4B-Q4_K_M.gguf");
         Self {
             native: String::new(),
             target: "en".into(),
@@ -43,11 +44,11 @@ impl Default for Settings {
             speed: "normal".into(),
             sound: true,
             paused: false,
-            engine: "local".into(),
+            engine: if model_path.is_file() { "local" } else { "api" }.into(),
             api_url: String::new(),
             api_model: String::new(),
             api_extra: Map::new(),
-            model_path: dirs::home_dir().unwrap_or_default().join("models/Qwen3.5-4B/Qwen3.5-4B-Q4_K_M.gguf"),
+            model_path,
             voice_engine: if crate::local_model::voice_model("en").is_some() { "local" } else { "system" }.into(),
             system_voice: String::new(),
             local_voice: String::new(),
