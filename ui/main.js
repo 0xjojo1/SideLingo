@@ -1,3 +1,4 @@
+import { azureRegion, azureUrl, onlineVoice, serviceAt, voicesFor } from './online-voices.js';
 import { PROVIDERS, SPEECH } from './providers.js';
 import { UI_LANGUAGES, languageName, say as text, systemLanguage, uiLanguage } from './strings.js';
 import * as voice from './voice.js';
@@ -343,14 +344,15 @@ function drawSettings() {
   if (view === 'settings') settle();
 }
 
-/** "af_heart" and "Rupert_en-British_M_1" read as "Heart (female)" and "Rupert (British, male)". */
+/** "af_heart", "Rupert_en-British_M_1" and "ja-JP-NanamiNeural" read as "Heart (female)", "Rupert (British, male)" and "Nanami". */
 function voiceName(id, foreign) {
   const [, kokoroSex, kokoroName] = id.match(/^[a-z]([fm])_(\w+)$/) ?? [];
   const [, zonosName, zonosSex] = id.match(/^([^_]+)_[a-z]{2}(?:-[^_]+)?_([FM])_\d+$/) ?? [];
+  const [, cloudName] = id.match(/^[a-z]{2,3}-[A-Z]{2}-([^:]+?)(?:Neural)?(?::|$)/) ?? [];
   const sex = (kokoroSex ?? zonosSex)?.toLowerCase();
-  const name = kokoroName ?? zonosName ?? id.split(/[:/]/).at(-1);
+  const name = kokoroName ?? zonosName ?? cloudName ?? id.split(/[:/]/).at(-1);
   const from = foreign && id.match(/_([a-z]{2})(?:-[^_]+)?_[FM]_/)?.[1];
-  const notes = [from && languageName(from, ui()), /^b[fm]_|-British/i.test(id) && t('british'), sex && t(sex === 'f' ? 'female' : 'male')].filter(Boolean);
+  const notes = [from && languageName(from, ui()), /^b[fm]_|-British|^en-GB-/i.test(id) && t('british'), sex && t(sex === 'f' ? 'female' : 'male')].filter(Boolean);
   return name[0].toUpperCase() + name.slice(1) + (notes.length ? ` (${notes.join(', ')})` : '');
 }
 
@@ -451,7 +453,7 @@ function serviceForm(id, providers, saved, submit) {
     field[`${name}Text`].hidden = field[name].value !== OTHER;
     settle();
   }
-  const chooseVoice = (chosen) => field.voice && choose('voice', model()?.voices ?? [], chosen, (id) => voiceName(id));
+  const chooseVoice = (chosen) => field.voice && choose('voice', voicesFor(settings.target, model()?.voices ?? []), chosen, (id) => voiceName(id));
   async function keyHint() {
     const url = field.url.value;
     const kept = await invoke('has_key', { url });
@@ -495,7 +497,7 @@ function serviceForm(id, providers, saved, submit) {
     fill() {
       const now = saved();
       field.provider.replaceChildren(...providers.map((each) => new Option(each.name, each.id)), new Option(t('custom'), 'custom'));
-      field.provider.value = now.url ? providers.find((each) => each.url === now.url)?.id ?? 'custom' : providers[0].id;
+      field.provider.value = now.url ? serviceAt(providers, now.url)?.id ?? 'custom' : providers[0].id;
       field.url.value = now.url || providers[0].url;
       field.key.value = '';
       show();
@@ -508,42 +510,28 @@ const translation = serviceForm('api', PROVIDERS,
   () => ({ url: settings.api_url, model: settings.api_model }),
   ({ url, key, model, extra }) => invoke('use_api', { url, key, model, extra }));
 const speech = serviceForm('speech', SPEECH,
-  () => ({ url: settings.speech_url, model: settings.speech_model, voice: settings.speech_voice }),
+  () => ({ url: settings.speech_url, model: settings.speech_model, voice: onlineVoice(settings.target, settings) }),
   async (service) => {
     const file = await invoke('use_speech_api', { ...service, text: voice.SAMPLES[settings.target] });
     await voice.playFile(file);
   });
 
-const azureHost = /^https:\/\/([a-z0-9]+)\.tts\.speech\.microsoft\.com\/?$/i;
-function azureUrl(region) {
-  return `https://${region.trim().toLowerCase()}.tts.speech.microsoft.com`;
-}
-function showSpeechRegion() {
-  const form = $('speech'), azure = form.elements.provider.value === 'azure';
+/** Azure has one address per region, so its form asks for the region and works out the address. */
+function useRegion(region) {
+  const field = $('speech').elements, azure = field.provider.value === 'azure';
   $('speech-region').hidden = !azure;
-  form.elements.url.readOnly = azure;
+  field.url.readOnly = azure;
   if (!azure) return;
-  const fromUrl = form.elements.url.value.match(azureHost)?.[1];
-  form.elements.region.value = fromUrl || settings.speech_region || 'eastus';
-  if (/^[a-z0-9]{2,32}$/.test(form.elements.region.value.trim().toLowerCase())) {
-    form.elements.url.value = azureUrl(form.elements.region.value);
-  }
+  field.url.value = azureUrl(region);
+  field.region.value = azureRegion(field.url.value) ?? '';
+  field.url.onchange(); // each region has its own key
 }
-$('speech').elements.provider.addEventListener('change', showSpeechRegion);
-$('speech').elements.region.addEventListener('input', () => {
-  if ($('speech').elements.provider.value !== 'azure') return;
-  const region = $('speech').elements.region.value.trim().toLowerCase();
-  if (!/^[a-z0-9]{2,32}$/.test(region)) return;
-  $('speech').elements.url.value = azureUrl(region);
-  $('speech').elements.url.dispatchEvent(new Event('change'));
-});
-$('speech').addEventListener('submit', () => {
-  if ($('speech').elements.provider.value === 'azure') showSpeechRegion();
-}, true);
+$('speech').elements.provider.addEventListener('change', () => useRegion(settings.speech_region));
+$('speech').elements.region.onchange = (event) => useRegion(event.target.value);
 const fillSpeech = speech.fill;
 speech.fill = () => {
   fillSpeech();
-  showSpeechRegion();
+  useRegion(azureRegion(settings.speech_url) ?? settings.speech_region);
 };
 
 async function pickModel() {
@@ -557,7 +545,7 @@ document.querySelector('[data-pick]').onclick = pickModel;
 
 function showProblem(failure) {
   const local = ['model_missing', 'server_missing', 'model_failed'].includes(failure);
-  $('problem-title').textContent = t(local ? failure : 'apiProblem');
+  $('problem-title').textContent = t(local ? failure : failure === 'api_incomplete' ? 'model' : 'apiProblem');
   $('problem-help').textContent = t(local ? `${failure}_help` : failure);
   const [label, run] = {
     model_missing: ['pickModel', pickModel],
@@ -598,5 +586,9 @@ go('idle');
 if (!settings.native) { // first launch
   const native = systemLanguage(Object.keys(voice.LANGUAGES));
   change(native === settings.target ? { native, target: 'zh' } : { native });
+  if (settings.engine === 'api') { // nothing can translate until a service is chosen
+    go('settings');
+    openTab('model');
+  }
 }
 invoke('ready');

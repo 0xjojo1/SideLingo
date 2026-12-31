@@ -8,7 +8,9 @@ pub const AZURE_OUTPUT: &str = "audio-24khz-48kbitrate-mono-mp3";
 pub const GOOGLE_KEY_HEADER: &str = "X-Goog-Api-Key";
 
 pub fn is_azure(url: &str) -> bool {
-    host(url).is_some_and(|host| host.ends_with(".tts.speech.microsoft.com") || host.ends_with(".tts.speech.azure.us"))
+    // The last two are Azure's separate clouds for the US government and for China.
+    let ends = [".tts.speech.microsoft.com", ".tts.speech.azure.us", ".tts.speech.azure.cn"];
+    host(url).is_some_and(|host| ends.iter().any(|end| host.ends_with(end)))
 }
 
 pub fn is_google(url: &str) -> bool {
@@ -19,21 +21,9 @@ fn host(url: &str) -> Option<String> {
     reqwest::Url::parse(url.trim()).ok()?.host_str().map(str::to_ascii_lowercase)
 }
 
-/// Azure regions are short names such as `eastus`. Anything else could change the host.
-pub fn azure_region(region: &str) -> Result<String, Failure> {
-    let region = region.trim().to_ascii_lowercase();
-    let ok = (2..=32).contains(&region.len()) && region.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
-    ok.then_some(region).ok_or(Failure::NotFound)
-}
-
-pub fn azure_url(region: &str) -> Result<String, Failure> {
-    Ok(format!("https://{}.tts.speech.microsoft.com", azure_region(region)?))
-}
-
-pub fn azure_region_of(url: &str) -> Option<String> {
-    let host = host(url)?;
-    let region = host.strip_suffix(".tts.speech.microsoft.com").or_else(|| host.strip_suffix(".tts.speech.azure.us"))?;
-    azure_region(region).ok()
+/// The region in a built-in Azure address, such as `eastus`.
+pub fn azure_region(url: &str) -> Option<String> {
+    host(url)?.strip_suffix(".tts.speech.microsoft.com").map(Into::into)
 }
 
 pub fn xml_escape(text: &str) -> String {
@@ -45,7 +35,10 @@ pub fn locale_of(voice: &str, target: &str, google: bool) -> String {
     let mut parts = voice.split('-');
     if let (Some(language), Some(region)) = (parts.next(), parts.next()) {
         let tag = format!("{language}-{region}");
-        if language.chars().all(|c| c.is_ascii_alphabetic()) && region.chars().all(|c| c.is_ascii_alphabetic()) && region.len() == 2 {
+        if language.chars().all(|c| c.is_ascii_alphabetic())
+            && region.chars().all(|c| c.is_ascii_alphabetic())
+            && region.len() == 2
+        {
             return tag;
         }
     }
@@ -79,7 +72,9 @@ pub fn azure_ssml(voice: &str, text: &str, target: &str, slow: bool) -> String {
     let voice = xml_escape(voice);
     let spoken = xml_escape(text);
     let body = if slow { format!("<prosody rate=\"0.75\">{spoken}</prosody>") } else { spoken };
-    format!("<speak version=\"1.0\" xml:lang=\"{lang}\"><voice xml:lang=\"{lang}\" name=\"{voice}\">{body}</voice></speak>")
+    format!(
+        "<speak version=\"1.0\" xml:lang=\"{lang}\"><voice xml:lang=\"{lang}\" name=\"{voice}\">{body}</voice></speak>"
+    )
 }
 
 pub fn google_body(voice: &str, text: &str, target: &str, slow: bool) -> Value {
@@ -119,15 +114,16 @@ mod tests {
     }
 
     #[test]
-    fn azure_region_builds_the_subscription_endpoint() {
-        assert_eq!(azure_url("EastUS").unwrap(), "https://eastus.tts.speech.microsoft.com");
-        assert_eq!(azure_region_of("https://westeurope.tts.speech.microsoft.com/cognitiveservices/v1").as_deref(), Some("westeurope"));
-        assert_eq!(azure_url("eastus.evil.com"), Err(Failure::NotFound));
-        assert_eq!(azure_url(""), Err(Failure::NotFound));
+    fn azure_is_known_by_its_address() {
+        assert_eq!(
+            azure_region("https://WestEurope.tts.speech.microsoft.com/cognitiveservices/v1").as_deref(),
+            Some("westeurope")
+        );
         assert!(is_azure("https://japaneast.tts.speech.microsoft.com"));
+        assert!(is_azure("https://chinaeast2.tts.speech.azure.cn"));
+        assert_eq!(azure_region("https://chinaeast2.tts.speech.azure.cn"), None);
+        assert!(!is_azure("https://eastus.tts.speech.microsoft.com.evil.com"));
         assert!(!is_azure("https://api.siliconflow.cn/v1"));
-        assert_eq!(AZURE_KEY_HEADER, "Ocp-Apim-Subscription-Key");
-        assert_eq!(AZURE_OUTPUT, "audio-24khz-48kbitrate-mono-mp3");
     }
 
     #[test]

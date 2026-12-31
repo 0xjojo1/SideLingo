@@ -1,4 +1,6 @@
 // Reads sentences aloud with the system's voices, an on-device model or an online service.
+import { onlineVoice } from './online-voices.js';
+
 const { invoke } = window.__TAURI__.core;
 
 export const LANGUAGES = {
@@ -42,7 +44,7 @@ export async function voicesOnThisComputer(lang) {
 }
 
 async function make(text, lang, settings) {
-  let voice = settings.speech_voice;
+  let voice = onlineVoice(lang, settings);
   if (settings.voice_engine === 'local') {
     const voices = await voicesOnThisComputer(lang);
     voice = voices.includes(settings.local_voice) ? settings.local_voice : voices[0] ?? '';

@@ -50,10 +50,11 @@ impl App {
             return service(settings.api_url, settings.api_model, settings.api_extra, None);
         }
         let mut endpoint = self.local(&self.model, &settings.model_path).await?;
-        endpoint.extra = json!({"temperature": 0.2, "max_tokens": 300, "chat_template_kwargs": {"enable_thinking": false}})
-            .as_object()
-            .cloned()
-            .unwrap();
+        endpoint.extra =
+            json!({"temperature": 0.2, "max_tokens": 300, "chat_template_kwargs": {"enable_thinking": false}})
+                .as_object()
+                .cloned()
+                .unwrap();
         Ok(endpoint)
     }
 
@@ -275,11 +276,7 @@ async fn use_speech_api(
 ) -> Result<Response, Failure> {
     let state = app.state::<App>();
     let new_key = Some(key).filter(|key| !key.is_empty());
-    let mut endpoint = service(url, model, Map::new(), new_key.clone())?;
-    if speech::is_azure(&endpoint.url) {
-        let region = speech::azure_region_of(&endpoint.url).ok_or(Failure::NotFound)?;
-        endpoint.url = speech::azure_url(&region)?;
-    }
+    let endpoint = service(url, model, Map::new(), new_key.clone())?;
     let sample = Settings { voice_engine: "api".into(), ..state.settings() };
     let sound = speak(&state.http, &endpoint, &sample, voice.trim(), &text).await?;
     if let Some(key) = new_key {
@@ -288,12 +285,12 @@ async fn use_speech_api(
     {
         let mut settings = state.settings.lock().unwrap();
         settings.voice_engine = "api".into();
-        settings.speech_url = endpoint.url.clone();
-        settings.speech_model = endpoint.model;
-        settings.speech_voice = voice.trim().into();
-        if let Some(region) = speech::azure_region_of(&endpoint.url) {
+        if let Some(region) = speech::azure_region(&endpoint.url) {
             settings.speech_region = region;
         }
+        settings.speech_url = endpoint.url;
+        settings.speech_model = endpoint.model;
+        settings.speech_voice = voice.trim().into();
         let _ = settings.save();
     }
     refresh_model(&app).await;
@@ -382,7 +379,7 @@ fn place(window: &WebviewWindow) -> Option<()> {
 
 async fn follow_cursor(window: WebviewWindow) {
     let mut inside = None;
-    for tick in 0u64.. {
+    for tick in 0..=u64::MAX {
         if tick % 50 == 0 {
             place(&window); // a screen may have been added, removed or resized
         }
@@ -461,11 +458,19 @@ fn main() {
             window.set_ignore_cursor_events(true)?;
             spawn(follow_cursor(window));
 
-            TrayIconBuilder::new()
-                .icon_templated(tauri::include_image!("icons/tray.png"))
-                .tooltip("SideLingo")
+            // A Mac tints this black mark to suit the menu bar. Windows would show it black on a dark taskbar.
+            #[cfg(target_os = "macos")]
+            let tray = TrayIconBuilder::new().icon_templated(tauri::include_image!("icons/tray.png"));
+            #[cfg(not(target_os = "macos"))]
+            let tray = TrayIconBuilder::new().icon(tauri::include_image!("icons/32x32.png"));
+            tray.tooltip("SideLingo")
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button_state: MouseButtonState::Up, button: MouseButton::Left | MouseButton::Right, .. } = event {
+                    if let TrayIconEvent::Click {
+                        button_state: MouseButtonState::Up,
+                        button: MouseButton::Left | MouseButton::Right,
+                        ..
+                    } = event
+                    {
                         let _ = tray.app_handle().emit("menu", ());
                     }
                 })
@@ -512,7 +517,8 @@ mod tests {
     #[test]
     fn an_online_service_cannot_be_switched_on_without_a_test() {
         let local = Settings { engine: "local".into(), voice_engine: "system".into(), ..Settings::default() };
-        let after = merge(&local, json!({"engine": "api", "voice_engine": "api"}).as_object().unwrap().clone()).unwrap();
+        let after =
+            merge(&local, json!({"engine": "api", "voice_engine": "api"}).as_object().unwrap().clone()).unwrap();
         assert_eq!((after.engine.as_str(), after.voice_engine.as_str()), ("local", "system"));
     }
 }

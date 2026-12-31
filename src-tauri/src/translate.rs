@@ -56,18 +56,51 @@ fn examples(code: &str) -> [&'static str; 2] {
     match code {
         "zh" => ["把日志删掉重新跑一遍。\n还是不行就回滚。", "构建怎么这么慢，是不是依赖太多了？"],
         "zh-Hant" => ["把日誌刪掉重新跑一次。\n還是不行就回復到上一版。", "建置怎麼這麼慢，是不是相依套件太多了？"],
-        "ja" => ["ログを消してもう一回実行して。\nそれでもダメならロールバックして。", "ビルドがこんなに遅いのって、依存関係が多すぎるせいかな？"],
-        "ko" => ["로그 지우고 다시 실행해 줘.\n그래도 안 되면 롤백해 줘.", "빌드가 이렇게 느린 게 의존성이 너무 많아서 그런 걸까?"],
-        "fr" => ["Supprime les logs et relance.\nSi ça ne marche toujours pas, reviens en arrière.", "Le build est si lent parce qu'il y a trop de dépendances ?"],
-        "de" => ["Lösch die Logs und starte es noch mal.\nWenn es dann immer noch nicht geht, mach ein Rollback.", "Ist der Build so langsam, weil es zu viele Abhängigkeiten gibt?"],
-        "es" => ["Borra los logs y ejecútalo otra vez.\nSi sigue sin funcionar, haz un rollback.", "¿El build va tan lento porque hay demasiadas dependencias?"],
-        "pt" => ["Apaga os logs e roda de novo.\nSe ainda não funcionar, faz o rollback.", "O build está tão lento porque tem dependências demais?"],
-        "it" => ["Cancella i log e rilancialo.\nSe ancora non funziona, fai il rollback.", "La build è così lenta perché ci sono troppe dipendenze?"],
-        "ru" => ["Удали логи и запусти ещё раз.\nЕсли всё равно не заработает, откати.", "Сборка такая медленная из-за того, что слишком много зависимостей?"],
-        "ar" => ["احذف السجلات وشغّله مرة أخرى.\nوإذا لم ينجح، فارجع إلى النسخة السابقة.", "هل البناء بطيء هكذا لأن الاعتماديات كثيرة جدًا؟"],
-        "vi" => ["Xóa log rồi chạy lại đi.\nNếu vẫn không được thì rollback.", "Build chậm thế này có phải vì quá nhiều dependency không?"],
+        "ja" => [
+            "ログを消してもう一回実行して。\nそれでもダメならロールバックして。",
+            "ビルドがこんなに遅いのって、依存関係が多すぎるせいかな？",
+        ],
+        "ko" => [
+            "로그 지우고 다시 실행해 줘.\n그래도 안 되면 롤백해 줘.",
+            "빌드가 이렇게 느린 게 의존성이 너무 많아서 그런 걸까?",
+        ],
+        "fr" => [
+            "Supprime les logs et relance.\nSi ça ne marche toujours pas, reviens en arrière.",
+            "Le build est si lent parce qu'il y a trop de dépendances ?",
+        ],
+        "de" => [
+            "Lösch die Logs und starte es noch mal.\nWenn es dann immer noch nicht geht, mach ein Rollback.",
+            "Ist der Build so langsam, weil es zu viele Abhängigkeiten gibt?",
+        ],
+        "es" => [
+            "Borra los logs y ejecútalo otra vez.\nSi sigue sin funcionar, haz un rollback.",
+            "¿El build va tan lento porque hay demasiadas dependencias?",
+        ],
+        "pt" => [
+            "Apaga os logs e roda de novo.\nSe ainda não funcionar, faz o rollback.",
+            "O build está tão lento porque tem dependências demais?",
+        ],
+        "it" => [
+            "Cancella i log e rilancialo.\nSe ancora non funziona, fai il rollback.",
+            "La build è così lenta perché ci sono troppe dipendenze?",
+        ],
+        "ru" => [
+            "Удали логи и запусти ещё раз.\nЕсли всё равно не заработает, откати.",
+            "Сборка такая медленная из-за того, что слишком много зависимостей?",
+        ],
+        "ar" => [
+            "احذف السجلات وشغّله مرة أخرى.\nوإذا لم ينجح، فارجع إلى النسخة السابقة.",
+            "هل البناء بطيء هكذا لأن الاعتماديات كثيرة جدًا؟",
+        ],
+        "vi" => [
+            "Xóa log rồi chạy lại đi.\nNếu vẫn không được thì rollback.",
+            "Build chậm thế này có phải vì quá nhiều dependency không?",
+        ],
         "th" => ["ลบ log แล้วรันใหม่อีกครั้ง\nถ้ายังไม่ได้ก็ rollback กลับไป", "build ช้าขนาดนี้เพราะ dependency เยอะเกินไปหรือเปล่า"],
-        _ => ["Delete the logs and run it again.\nIf it still doesn't work, roll it back.", "Is the build this slow because there are too many dependencies?"],
+        _ => [
+            "Delete the logs and run it again.\nIf it still doesn't work, roll it back.",
+            "Is the build this slow because there are too many dependencies?",
+        ],
     }
 }
 
@@ -137,7 +170,10 @@ pub async fn speak(
         }
         post(http, endpoint, "audio/speech", &body).await?.bytes().await.map_err(|_| Failure::Unreachable)?.into()
     };
-    let is_sound = !sound.is_empty() && (sound.starts_with(b"RIFF") || sound.starts_with(b"ID3") || matches!(sound[..], [0xff, second, ..] if second >= 0xe0));
+    let is_sound = !sound.is_empty()
+        && (sound.starts_with(b"RIFF")
+            || sound.starts_with(b"ID3")
+            || matches!(sound[..], [0xff, second, ..] if second >= 0xe0));
     if is_sound { Ok(sound) } else { Err(Failure::NoSound) }
 }
 
@@ -158,7 +194,11 @@ async fn speak_azure(
         .header("User-Agent", "SideLingo")
         .body(ssml)
         .timeout(Duration::from_secs(20));
-    checked(request.send().await.map_err(|_| Failure::Unreachable)?)?.bytes().await.map(|sound| sound.into()).map_err(|_| Failure::Unreachable)
+    checked(request.send().await.map_err(|_| Failure::Unreachable)?)?
+        .bytes()
+        .await
+        .map(|sound| sound.into())
+        .map_err(|_| Failure::Unreachable)
 }
 
 async fn speak_google(
@@ -175,7 +215,10 @@ async fn speak_google(
         .header(crate::speech::GOOGLE_KEY_HEADER, &endpoint.key)
         .json(&body)
         .timeout(Duration::from_secs(20));
-    let answer: Value = checked(request.send().await.map_err(|_| Failure::Unreachable)?)?.json().await.map_err(|_| Failure::BadAnswer)?;
+    let answer: Value = checked(request.send().await.map_err(|_| Failure::Unreachable)?)?
+        .json()
+        .await
+        .map_err(|_| Failure::BadAnswer)?;
     crate::speech::google_audio(&answer)
 }
 
