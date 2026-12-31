@@ -24,6 +24,7 @@
     <button class="item" role="switch" data-switch="sound"><span data-t="sound"></span><i></i></button>
     <button class="item" id="last" data-t="last"></button>
     <button class="item" data-go="favorites" data-t="favorites"></button>
+    <button class="item" id="open-agents"><span data-t="agents"></span><span id="agent-count" class="soft"></span></button>
     <button class="item" data-go="settings" data-t="settings"></button>
     <button class="item soft" id="quit" data-t="quit"></button>
   </section>
@@ -40,6 +41,11 @@
       <button data-tab="language" data-t="language"></button>
       <button data-tab="model" data-t="model"></button>
       <button data-tab="voice" data-t="voices"></button>
+      <button data-tab="agents" data-t="agents"></button>
+    </div>
+    <div data-page="agents">
+      <div id="agents" aria-live="polite"></div>
+      <div class="row"><button class="pill main" data-go="idle" data-t="done"></button><button class="pill" id="look-again" data-t="lookAgain"></button><button class="pill" id="which-agents" data-t="whichAgents"></button></div>
     </div>
     <div data-page="language">
       <label class="field"><span data-t="native"></span><select data-set="native"></select></label>

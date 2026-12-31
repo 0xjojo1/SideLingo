@@ -9,7 +9,7 @@
 
 https://github.com/user-attachments/assets/26006ea8-f772-4099-88f3-2e75c9aa7d18
 
-Ask Claude Code, Codex or Google Antigravity (AGY) something, the way you always do. A little pair of eyes at the edge of your screen says it again in the language you're learning, out loud:
+Ask Claude Code, Codex, OpenCode or [another agent](#agents) something, the way you always do. A little pair of eyes at the edge of your screen says it again in the language you're learning, out loud:
 
 | You ask | You see and hear |
 | --- | --- |
@@ -49,6 +49,18 @@ I will enter my API key in the app myself, so do not ask me for it.
 ```
 
 > Windows support is new and has only been tried on GitHub's build machines. Please [report](https://github.com/0xjojo1/SideLingo/issues) anything odd.
+
+## Agents
+
+Right-click the eyes and open **Agents**. It shows which agents on your computer are connected, connects the others with one click, and tells you if something is left to do.
+
+| | |
+| --- | --- |
+| **Mac and Windows** | Claude Code, Codex, Google Antigravity (AGY) |
+| **Mac** | Grok Build (it used to be Cursor), GitHub Copilot, OpenCode, DeepSeek Harness, Kimi Code, Qwen Code, CodeBuddy, Qoder, Pi, Factory Droid, Devin |
+| **Not yet** | ZCode, Kiro, Trae, Auggie, Goose, Aider, Amp, Crush |
+
+Missing yours? [Ask for it](https://github.com/0xjojo1/SideLingo/issues/new?template=idea.yml).
 
 ## Choose your voice
 
@@ -106,7 +118,7 @@ under Settings > Translation and Settings > Voice.
 
 ## Nothing showing up?
 
-1. Is SideLingo open, with **Take questions** turned on in the right-click menu?
+1. Is SideLingo open, with **Take questions** turned on in the right-click menu? Is your agent connected under **Agents**?
 2. Did you start a new session in your agent? In Codex, did you trust the hook?
 3. Is Settings › Language › **My language** the one you ask in?
 4. Is the app still where the installer put it? The hook looks for it there.
@@ -147,6 +159,8 @@ codex plugin add sidelingo@sidelingo
 agy plugin install ./plugin
 ```
 
+On a Mac, `/Applications/SideLingo.app/Contents/MacOS/sidelingo connect` connects all the agents it finds, these three included.
+
 </details>
 
 <details>
@@ -163,6 +177,21 @@ codex plugin marketplace remove sidelingo
 
 agy plugin uninstall sidelingo
 ```
+
+For the others, delete our file or take our entry out of theirs. Look for `sidelingo`:
+
+| Agent | Delete | Take the entry out of |
+| --- | --- | --- |
+| Antigravity without `agy` | `~/.gemini/config/plugins/sidelingo` | |
+| Grok Build | `~/.grok/hooks/sidelingo.json` | `~/.cursor/hooks.json` |
+| GitHub Copilot | `~/.copilot/hooks/sidelingo.json` | |
+| OpenCode | `~/.config/opencode/plugins/sidelingo` | |
+| Pi | `~/.pi/agent/extensions/sidelingo.ts` | |
+| DeepSeek Harness | `~/.dsh/profiles/*/sidelingo.mjs` | `~/.dsh/profiles/*/cordis.patch.yml` |
+| Kimi Code | | `~/.kimi-code/config.toml` |
+| Qwen Code, CodeBuddy, Qoder | | `settings.json` in `~/.qwen`, `~/.codebuddy`, `~/.qoder` |
+| Factory Droid | | `~/.factory/hooks.json` |
+| Devin | | `~/.config/devin/config.json` |
 
 Then remove the app, its data and its keys:
 

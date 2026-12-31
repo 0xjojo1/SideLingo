@@ -39,6 +39,8 @@ try {
     'Claude Code': [both.args ? [both.command, both.args] : shell(both.command), (n) => ({ ...typed, prompt_id: `claude ${n}` })],
     Codex: [shell(windows ? both.commandWindows : both.command), (n) => ({ ...typed, turn_id: `codex ${n}` })],
     Antigravity: [shell(read('hooks.json').sidelingo.PreInvocation[0].command), (n) => ({ hookEventName: 'PreInvocation', lastUserInput: prompt, conversationId: `agy ${n}` })],
+    // The agents we give a hook of their own say who they are.
+    'Kimi Code': [[app, ['hook', 'kimi']], () => ({ ...typed, prompt: [{ type: 'text', text: prompt }] })],
   };
   for (const [agent, [[command, args], event]] of Object.entries(asked)) {
     said = '';

@@ -30,6 +30,7 @@ pub enum Failure {
     BadAnswer,
     NoSound,
     KeyNotSaved,
+    AgentFailed,
 }
 
 fn language(code: &str) -> &'static str {

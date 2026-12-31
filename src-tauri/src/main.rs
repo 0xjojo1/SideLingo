@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agents;
 mod favorites;
 mod hook;
 mod local_model;
@@ -8,12 +9,13 @@ mod settings;
 mod speech;
 mod translate;
 
+use agents::Computer;
 use favorites::Favorite;
 use local_model::{LocalModel, voice_model};
 use question::Question;
 use serde_json::{Map, Value, json};
 use settings::Settings;
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +35,8 @@ struct App {
     speaker: tokio::sync::Mutex<Option<LocalModel>>,
     job: Mutex<Option<JoinHandle<()>>>,
     seen: Mutex<VecDeque<String>>,
+    /// The agents that have asked something since the app started.
+    heard: Mutex<BTreeSet<&'static str>>,
     /// Where the visible shape is inside the window: left, top, right, bottom.
     shape: Mutex<[f64; 4]>,
     /// A broken setup is shown once, not after every question.
@@ -121,13 +125,17 @@ fn on_event(app: &AppHandle, event: Vec<u8>) {
     if settings.paused {
         return;
     }
-    let Some(question) = Question::from_hook(&event, &settings.native) else { return };
-    {
+    let Some(question) = Question::from_hook(&event) else { return };
+    if state.heard.lock().unwrap().insert(question.agent) {
+        let _ = app.emit("agents", ());
+    }
+    let Some(text) = question::clean(&question.prompt, &settings.native) else { return };
+    if let Some(id) = question.id {
         let mut seen = state.seen.lock().unwrap();
-        if seen.contains(&question.id) {
+        if seen.contains(&id) {
             return;
         }
-        seen.push_back(question.id);
+        seen.push_back(id);
         if seen.len() > 200 {
             seen.pop_front();
         }
@@ -135,7 +143,7 @@ fn on_event(app: &AppHandle, event: Vec<u8>) {
     // Only the newest question matters. An older one still being translated is dropped.
     state.cancel_job();
     let handle = app.clone();
-    let job = spawn(async move { answer(&handle, &settings, &question.text).await });
+    let job = spawn(async move { answer(&handle, &settings, &text).await });
     *state.job.lock().unwrap() = Some(job);
 }
 
@@ -328,6 +336,31 @@ async fn pick_model(app: AppHandle) -> bool {
 }
 
 #[tauri::command]
+async fn get_agents(state: State<'_, App>) -> Result<Vec<agents::Found>, ()> {
+    let heard = state.heard.lock().unwrap().clone();
+    Ok(Computer::this().agents(&heard))
+}
+
+#[tauri::command]
+async fn connect_agent(id: String) -> Result<(), Failure> {
+    let connected = tauri::async_runtime::spawn_blocking(move || Computer::this().connect(&id)).await;
+    connected.unwrap_or(Err(Failure::AgentFailed))
+}
+
+/// Opens the page to ask for an agent, or the list of those that work.
+#[tauri::command]
+fn open_agent_page(id: Option<String>) {
+    let page = agents::page(id.as_deref());
+    #[cfg(windows)]
+    let opened = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &page]).spawn();
+    #[cfg(not(windows))]
+    let opened = std::process::Command::new("open").arg(&page).spawn();
+    if let Err(error) = opened {
+        eprintln!("cannot open the browser: {error}");
+    }
+}
+
+#[tauri::command]
 fn get_favorites() -> Result<Vec<Favorite>, String> {
     favorites::load().map_err(|error| error.to_string())
 }
@@ -401,12 +434,17 @@ async fn follow_cursor(window: WebviewWindow) {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("hook") {
-        hook::forward();
-        if args.next().as_deref() == Some("antigravity") {
-            println!("{{}}"); // it expects an answer, the other agents expect none
+    match args.next().as_deref() {
+        Some("hook") => {
+            let agent = args.next().unwrap_or_default();
+            hook::forward(&agent);
+            if agent == "antigravity" {
+                println!("{{}}"); // it expects an answer, the other agents expect none
+            }
+            return;
         }
-        return;
+        Some("connect") => return println!("{}", agents::connect_all()),
+        _ => {}
     }
 
     let app = tauri::Builder::default()
@@ -418,6 +456,7 @@ fn main() {
             speaker: Default::default(),
             job: Default::default(),
             seen: Default::default(),
+            heard: Default::default(),
             shape: Default::default(),
             complained: Default::default(),
         })
@@ -430,6 +469,9 @@ fn main() {
             read_aloud,
             local_voices,
             pick_model,
+            get_agents,
+            connect_agent,
+            open_agent_page,
             get_favorites,
             save_favorites,
             set_shape,

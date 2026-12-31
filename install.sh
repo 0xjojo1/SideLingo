@@ -21,25 +21,13 @@ main() {
   rm -rf "$app"
   mv "$app.new" "$app"
 
-  # Adding the marketplace fails when an older copy of it is there. That one works too.
-  cd "$app/Contents/Resources/agents"
-  connected=
-  if command -v claude >/dev/null; then
-    claude plugin marketplace add ./ </dev/null || true
-    if claude plugin install sidelingo@sidelingo </dev/null; then connected="$connected claude"; fi
-  fi
-  if command -v codex >/dev/null; then
-    codex plugin marketplace add ./ </dev/null || true
-    if codex plugin add sidelingo@sidelingo </dev/null; then connected="$connected codex"; fi
-  fi
-  if command -v agy >/dev/null; then
-    if agy plugin install ./plugin </dev/null; then connected="$connected agy"; fi
-  fi
+  echo 'Connecting your agents'
+  connected=$("$app/Contents/MacOS/sidelingo" connect </dev/null || true)
   open "$app"
 
   echo
   echo 'SideLingo is running. Look for the eyes at the right edge of the screen.'
-  echo "Connected to:${connected:- no agent yet. Install Claude Code, Codex or Antigravity, then run this again.}"
+  echo "Connected to: ${connected:-no agent yet. Install one, then open Settings > Agents.}"
   echo 'Left to do by hand:'
   echo '  1. Right-click the eyes, open Settings > Translation, choose a provider and enter your API key.'
   echo '  2. Start a new session in your agent. Codex will ask you to trust the hook.'

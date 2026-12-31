@@ -23,6 +23,9 @@ let voiceEngine = settings.voice_engine;
 let spoken = null; // the word being spoken
 let sounding = null; // the button outside the card that is reading something aloud
 let resting;
+let agents = []; // { id, name, state }, only those on this computer
+let guided = null; // the agent whose steps are open
+const notes = {}; // what came of connecting an agent
 
 const ui = () => uiLanguage(settings.ui);
 const t = (key) => text(key, ui());
@@ -37,6 +40,7 @@ function go(next) {
   document.body.dataset.view = next;
   if (next === 'settings') openTab('language');
   if (next === 'favorites') drawFavorites();
+  if (next === 'menu') findAgents();
   draw();
   settle();
   rest();
@@ -306,6 +310,7 @@ async function change(patch) {
 
 function openTab(next) {
   tab = next;
+  if (tab === 'agents') findAgents();
   engine = settings.engine;
   voiceEngine = settings.voice_engine;
   drawSettings();
@@ -322,7 +327,6 @@ function drawSettings() {
   document.documentElement.lang = ui();
   for (const node of all('[data-t]')) node.textContent = t(node.dataset.t);
   for (const node of all('[data-sound]')) drawSound(node, node.dataset.state);
-  $('status').textContent = t(settings.paused ? 'pausedNow' : 'listeningTo');
   for (const node of all('[data-switch]')) {
     node.setAttribute('aria-checked', node.dataset.switch === 'sound' ? settings.sound : !settings.paused);
   }
@@ -341,6 +345,7 @@ function drawSettings() {
   drawVoices();
   $('model-name').textContent = settings.model_path.split(/[/\\]/).at(-1);
   drawSaved();
+  drawAgents();
   if (view === 'settings') settle();
 }
 
@@ -426,6 +431,84 @@ all('[data-switch]').forEach((node) => {
 });
 
 $('last').onclick = () => go('read');
+
+// ---- Agents ----
+
+const GROUPS = { agentsConnected: ['heard', 'waiting'], agentsTrust: ['trust'], agentsAvailable: ['available'], agentsUnsupported: ['unsupported'] };
+const fill = (key, values) => t(key).replace(/{(\w+)}/g, (_, name) => values[name]);
+
+async function findAgents() {
+  agents = await invoke('get_agents');
+  drawAgents();
+  settle();
+}
+
+async function connect({ id }) {
+  notes[id] = 'connecting';
+  drawAgents();
+  notes[id] = await invoke('connect_agent', { id }).then(() => 'connectedNow', (failure) => failure);
+  await findAgents();
+}
+
+function element(tag, className, ...content) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.append(...content);
+  return node;
+}
+
+function drawAgents() {
+  const connected = agents.filter(({ state }) => GROUPS.agentsConnected.includes(state)).map(({ name }) => name);
+  // Chinese lists have no space around the "and", which looks wrong between Latin names.
+  const names = new Intl.ListFormat(ui(), { type: 'conjunction' }).format(connected).replace('和', ' 和 ');
+  const listening = connected.length > 3 ? 'listeningToMany' : names ? 'listeningTo' : 'noneConnected';
+  $('status').textContent = settings.paused ? t('pausedNow') : fill(listening, { names, count: connected.length });
+  $('agent-count').textContent = agents.length ? fill('agentCount', { connected: connected.length, all: agents.length }) : '';
+
+  const focused = document.activeElement?.dataset.agent;
+  $('agents').replaceChildren(...Object.entries(GROUPS).flatMap(([title, states]) => {
+    const group = agents.filter(({ state }) => states.includes(state));
+    return group.length ? [element('h2', '', t(title)), ...group.flatMap(drawAgent)] : [];
+  }));
+  if (!agents.length) $('agents').append(element('p', 'lead', t('noAgents')), element('p', 'soft note', t('noAgentsHelp')));
+  if (focused) $('agents').querySelector(`[data-agent="${focused}"]`)?.focus();
+}
+
+function drawAgent(agent) {
+  const { id, name, state } = agent, open = guided === id;
+  const button = (key, main, onclick) => {
+    const node = element('button', main ? 'pill main' : 'pill', t(key));
+    node.dataset.agent = id;
+    node.setAttribute('aria-label', `${t(key)}: ${name}`);
+    node.onclick = onclick;
+    return node;
+  };
+  // What came of connecting matters until the agent has shown by itself that it works.
+  const note = state === 'trust' ? 'trustFirst' : ['heard', 'unsupported'].includes(state) || notes[id] === 'connecting' ? null : notes[id];
+  const about = element('div', '', name);
+  if (note) about.append(element('small', 'soft', fill(note, { name })));
+  const row = element('div', 'agent', about);
+  if (state === 'trust') {
+    const steps = button(open ? 'fold' : 'howTo', false, () => { guided = open ? null : id; drawAgents(); settle(); });
+    steps.setAttribute('aria-expanded', open);
+    row.append(steps);
+    if (open) return [row, element('ol', '', ...['trustOpen', 'trustAllow', 'trustAsk'].map((key) => element('li', '', t(key))))];
+  } else if (state === 'available') {
+    const busy = notes[id] === 'connecting';
+    const join = button(busy ? 'connecting' : 'connect', true, () => busy || connect(agent));
+    join.setAttribute('aria-disabled', busy);
+    row.append(join);
+  } else if (state === 'unsupported') {
+    row.append(button('askForAgent', false, () => invoke('open_agent_page', { id })));
+  } else {
+    row.append(element('span', 'soft', t(state)));
+  }
+  return [row];
+}
+
+$('open-agents').onclick = () => { go('settings'); openTab('agents'); };
+$('look-again').onclick = findAgents;
+$('which-agents').onclick = () => invoke('open_agent_page', { id: null });
 $('last').disabled = true;
 $('quit').onclick = () => invoke('quit');
 for (const node of all('[type=password]')) node.onfocus = node.onblur = draw;
@@ -566,6 +649,7 @@ await Promise.all([
   listen('nothing', unlessBusy(() => view === 'think' && go('idle'))),
   listen('problem', unlessBusy(showProblem)),
   listen('menu', () => go(view === 'menu' ? 'idle' : 'menu')),
+  listen('agents', findAgents),
   listen('near', (event) => { near = event.payload; draw(); rest(); }),
   listen('card', (event) => {
     if (view === 'read') hush();
@@ -583,6 +667,7 @@ new ResizeObserver(reportShape).observe(side);
 side.addEventListener('transitionend', reportShape);
 drawSettings();
 go('idle');
+findAgents();
 if (!settings.native) { // first launch
   const native = systemLanguage(Object.keys(voice.LANGUAGES));
   change(native === settings.target ? { native, target: 'zh' } : { native });

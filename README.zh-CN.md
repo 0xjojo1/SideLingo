@@ -9,7 +9,7 @@
 
 https://github.com/user-attachments/assets/26006ea8-f772-4099-88f3-2e75c9aa7d18
 
-你照常向 Claude Code、Codex 或 Google Antigravity（AGY）提问，屏幕边上的一双小眼睛会用你想学的语言再说一遍，还会读出来：
+你照常向 Claude Code、Codex、OpenCode 或[其他 AI 工具](#支持的-ai-工具)提问，屏幕边上的一双小眼睛会用你想学的语言再说一遍，还会读出来：
 
 | 你问 | 你会看到并听到 |
 | --- | --- |
@@ -49,6 +49,18 @@ API 密钥我会自己在 App 里填，不要问我要。
 ```
 
 > Windows 版刚做好，只在 GitHub 的构建机器上试过。遇到问题请[告诉我们](https://github.com/0xjojo1/SideLingo/issues)。
+
+## 支持的 AI 工具
+
+右键点眼睛，打开 **Agent**。这里能看到电脑上哪些工具已经接上，没接的点一下就能连，还差哪一步也会告诉你。
+
+| | |
+| --- | --- |
+| **Mac 和 Windows** | Claude Code、Codex、Google Antigravity（AGY） |
+| **Mac** | Grok Build（原来的 Cursor）、GitHub Copilot、OpenCode、DeepSeek Harness、Kimi Code、Qwen Code、CodeBuddy、Qoder、Pi、Factory Droid、Devin |
+| **暂不支持** | ZCode、Kiro、Trae、Auggie、Goose、Aider、Amp、Crush |
+
+没有你用的？[告诉我们](https://github.com/0xjojo1/SideLingo/issues/new?template=idea.yml)。
 
 ## 选声音
 
@@ -104,7 +116,7 @@ API 密钥我会自己在 App 里填，不要问我要。
 
 ## 没有反应？
 
-1. SideLingo 打开了吗？右键菜单里的**接收提问**开着吗？
+1. SideLingo 打开了吗？右键菜单里的**接收提问**开着吗？**Agent** 里接上你用的工具了吗？
 2. 在 AI 工具里新开会话了吗？用 Codex 的话，信任那个 Hook 了吗？
 3. “设置 › 语言”里的**我的母语**，是你提问用的语言吗？
 4. App 还在安装时的位置吗？Hook 只会去那里找它。
@@ -145,6 +157,8 @@ codex plugin add sidelingo@sidelingo
 agy plugin install ./plugin
 ```
 
+在 Mac 上，运行 `/Applications/SideLingo.app/Contents/MacOS/sidelingo connect` 会接上找到的所有工具，包括上面三个。
+
 </details>
 
 <details>
@@ -161,6 +175,21 @@ codex plugin marketplace remove sidelingo
 
 agy plugin uninstall sidelingo
 ```
+
+其他工具：删掉我们的文件，或者从它们的配置里去掉我们那一条，搜 `sidelingo` 就能找到：
+
+| 工具 | 删除 | 去掉其中一条 |
+| --- | --- | --- |
+| 没有 `agy` 命令的 Antigravity | `~/.gemini/config/plugins/sidelingo` | |
+| Grok Build | `~/.grok/hooks/sidelingo.json` | `~/.cursor/hooks.json` |
+| GitHub Copilot | `~/.copilot/hooks/sidelingo.json` | |
+| OpenCode | `~/.config/opencode/plugins/sidelingo` | |
+| Pi | `~/.pi/agent/extensions/sidelingo.ts` | |
+| DeepSeek Harness | `~/.dsh/profiles/*/sidelingo.mjs` | `~/.dsh/profiles/*/cordis.patch.yml` |
+| Kimi Code | | `~/.kimi-code/config.toml` |
+| Qwen Code、CodeBuddy、Qoder | | `~/.qwen`、`~/.codebuddy`、`~/.qoder` 里的 `settings.json` |
+| Factory Droid | | `~/.factory/hooks.json` |
+| Devin | | `~/.config/devin/config.json` |
 
 再删掉 App、数据和密钥：
 

@@ -1,32 +1,16 @@
 //! Turns a raw hook event into the plain words worth translating, or nothing.
 use regex::Regex;
-use serde::Deserialize;
+use serde_json::Value;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::LazyLock;
 
+/// A question as the agent passed it on, before anything is taken out.
 #[derive(Debug, PartialEq)]
 pub struct Question {
-    pub id: String,
-    pub text: String,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum HookEvent {
-    ClaudeOrCodex {
-        hook_event_name: String,
-        prompt: String,
-        session_id: String,
-        #[serde(alias = "turn_id")] // Codex
-        prompt_id: String, // Claude Code
-    },
-    #[serde(rename_all = "camelCase")]
-    Antigravity {
-        hook_event_name: String,
-        last_user_input: String,
-        conversation_id: String,
-        root_conversation_id: Option<String>,
-    },
+    pub agent: &'static str,
+    /// The same for a repeated event. Some agents give none, but they send every question just once.
+    pub id: Option<String>,
+    pub prompt: String,
 }
 
 macro_rules! re {
@@ -60,25 +44,55 @@ re!(LONG_NUMBER, r"[0-9]{15,}");
 re!(LONG_RUN, r"[A-Za-z0-9+_=-]{32,}");
 
 impl Question {
-    pub fn from_hook(json: &[u8], native: &str) -> Option<Self> {
-        let (session, turn, prompt) = match serde_json::from_slice(json).ok()? {
-            HookEvent::ClaudeOrCodex { hook_event_name, prompt, session_id, prompt_id }
-                if hook_event_name == "UserPromptSubmit" =>
-            {
-                (session_id, prompt_id, prompt)
-            }
-            // Fires before every model call, so the turn is told apart by what was asked.
-            HookEvent::Antigravity { hook_event_name, last_user_input, conversation_id, root_conversation_id }
-                if hook_event_name == "PreInvocation"
-                    && root_conversation_id.as_ref().is_none_or(|root| root.is_empty() || *root == conversation_id) =>
-            {
-                let mut hash = DefaultHasher::new();
-                last_user_input.hash(&mut hash);
-                (conversation_id, hash.finish().to_string(), user_request(&last_user_input).to_string())
-            }
+    /// Reads what `hook::forward` sent: the name the hook was given, a line break and the event.
+    pub fn from_hook(message: &[u8]) -> Option<Self> {
+        // The hook may be from an older copy of the app, which sent only the event.
+        let (name, event) = match message.iter().position(|byte| *byte == b'\n') {
+            Some(end) if !message.starts_with(b"{") => (&message[..end], &message[end + 1..]),
+            _ => (&message[..0], message),
+        };
+        let event: Value = serde_json::from_slice(event).ok()?;
+        if event["hookEventName"] == "PreInvocation" {
+            return Self::from_antigravity(&event);
+        }
+        let text =
+            |fields: &[&str]| fields.iter().find_map(|field| event[*field].as_str()).filter(|text| !text.is_empty());
+        let agent = match crate::agents::known(name) {
+            Some(agent) => agent,
+            // Claude Code and Codex share a hook that does not say whose it is, and Grok Build runs Claude Code's too.
+            None if event["hookEventName"].is_string() => "grok",
+            None if event["turn_id"].is_string() => "codex",
+            None => "claude",
+        };
+        if !matches!(text(&["hook_event_name"])?, "UserPromptSubmit" | "beforeSubmitPrompt") {
+            return None;
+        }
+        let session = text(&["session_id", "conversation_id"])?;
+        // Claude Code and others, Codex, Grok Build in the terminal, its desktop app, Copilot
+        let turn = text(&["prompt_id", "turn_id", "promptId", "generation_id", "timestamp"]);
+        if turn.is_none() && name.is_empty() {
+            return None;
+        }
+        let prompt = match &event["prompt"] {
+            Value::String(prompt) => prompt.clone(),
+            // Kimi Code and DeepSeek Harness send the text and the pictures as a list.
+            Value::Array(parts) => parts.iter().filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n"),
             _ => return None,
         };
-        Some(Self { id: format!("{session}/{turn}"), text: clean(&prompt, native)? })
+        Some(Self { agent, id: turn.map(|turn| format!("{session}/{turn}")), prompt })
+    }
+
+    /// Fires before every model call, so the turn is told apart by what was asked.
+    fn from_antigravity(event: &Value) -> Option<Self> {
+        let (input, conversation) = (event["lastUserInput"].as_str()?, event["conversationId"].as_str()?);
+        let root = event["rootConversationId"].as_str().unwrap_or_default();
+        if !(root.is_empty() || root == conversation) {
+            return None;
+        }
+        let mut hash = DefaultHasher::new();
+        input.hash(&mut hash);
+        let id = Some(format!("{conversation}/{}", hash.finish()));
+        Some(Self { agent: "antigravity", id, prompt: user_request(input).to_string() })
     }
 }
 
@@ -157,49 +171,69 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn event(value: serde_json::Value) -> Vec<u8> {
-        value.to_string().into_bytes()
+    fn asked(hook: &str, event: Value) -> Option<Question> {
+        Question::from_hook(format!("{hook}\n{event}").as_bytes())
     }
 
     #[test]
-    fn reads_both_clients() {
-        let claude = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt_id": "p", "prompt": "为什么这么慢"});
-        let codex =
-            json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "turn_id": "t", "prompt": "为什么这么慢"});
-        assert_eq!(Question::from_hook(&event(claude), "zh").unwrap().id, "s/p");
-        assert_eq!(Question::from_hook(&event(codex), "zh").unwrap().id, "s/t");
+    fn reads_every_agent() {
+        let grok = json!({"hookEventName": "user_prompt_submit", "hook_event_name": "UserPromptSubmit", "sessionId": "s", "session_id": "s", "promptId": "p", "timestamp": "2026-12-31T14:06:37Z", "prompt": "为什么这么慢"});
+        let desktop = json!({"hook_event_name": "beforeSubmitPrompt", "conversation_id": "s", "generation_id": "p", "prompt": "为什么这么慢", "attachments": []});
+        let copilot = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "timestamp": "p", "prompt": "为什么这么慢"});
+        for (hook, agent, event) in [
+            (
+                "",
+                "claude",
+                json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt_id": "p", "prompt": "为什么这么慢"}),
+            ),
+            (
+                "",
+                "codex",
+                json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "turn_id": "p", "prompt": "为什么这么慢"}),
+            ),
+            ("grok", "grok", grok.clone()),
+            ("", "grok", grok),
+            ("grok", "grok", desktop),
+            ("copilot", "copilot", copilot),
+        ] {
+            let expected = Some(Question { agent, id: Some("s/p".into()), prompt: "为什么这么慢".into() });
+            if hook.is_empty() {
+                assert_eq!(Question::from_hook(event.to_string().as_bytes()), expected, "from an older hook");
+            }
+            assert_eq!(asked(hook, event), expected);
+        }
+        let parts = json!([{"type": "text", "text": "为什么"}, {"type": "image"}, {"type": "text", "text": "这么慢"}]);
+        let kimi = asked("kimi", json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt": parts}));
+        assert_eq!(kimi, Some(Question { agent: "kimi", id: None, prompt: "为什么\n这么慢".into() }));
     }
 
     #[test]
     fn reads_antigravity_once_per_question() {
         let call = |n: u32, input: &str| {
-            Question::from_hook(
-                &event(
-                    json!({"hookEventName": "PreInvocation", "conversationId": "c", "rootConversationId": "c", "invocationNum": n, "lastUserInput": input}),
-                ),
-                "zh",
+            asked(
+                "antigravity",
+                json!({"hookEventName": "PreInvocation", "conversationId": "c", "rootConversationId": "c", "invocationNum": n, "lastUserInput": input}),
             )
         };
         let first = call(0, "为什么这么慢").unwrap();
-        assert_eq!(first.text, "为什么这么慢");
+        assert_eq!(first.prompt, "为什么这么慢");
         assert_eq!(call(1, "为什么这么慢").unwrap().id, first.id);
         assert_ne!(call(0, "那先加个索引").unwrap().id, first.id);
         let wrapped =
             "<USER_REQUEST>\n为什么这么慢\n</USER_REQUEST><ADDITIONAL_METADATA>现在的时间是</ADDITIONAL_METADATA>";
-        assert_eq!(call(0, wrapped).unwrap().text, "为什么这么慢");
+        assert_eq!(call(0, wrapped).unwrap().prompt.trim(), "为什么这么慢");
         let subagent = json!({"hookEventName": "PreInvocation", "conversationId": "c2", "rootConversationId": "c", "lastUserInput": "检查一下所有的测试"});
-        assert_eq!(Question::from_hook(&event(subagent), "zh"), None);
+        assert_eq!(asked("antigravity", subagent), None);
     }
 
     #[test]
     fn ignores_other_events_and_broken_input() {
-        for bad in [
-            event(json!({"hook_event_name": "Stop", "prompt_id": "p", "last_assistant_message": "已经修好了"})),
-            event(json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt": "没有编号的提问"})),
-            b"not json".to_vec(),
-            vec![],
-        ] {
-            assert_eq!(Question::from_hook(&bad, "zh"), None);
+        let stop = json!({"hook_event_name": "Stop", "session_id": "s", "prompt_id": "p", "prompt": "已经修好了"});
+        assert_eq!(asked("", stop), None);
+        let unnumbered = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt": "没有编号的提问"});
+        assert_eq!(asked("", unnumbered), None);
+        for bad in ["", "\n", "kimi", "kimi\nnot json", "\n[]"] {
+            assert_eq!(Question::from_hook(bad.as_bytes()), None);
         }
     }
 

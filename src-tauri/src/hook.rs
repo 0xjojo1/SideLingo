@@ -14,9 +14,9 @@ fn address() -> String {
     format!(r"\\.\pipe\sidelingo-{}", std::env::var("USERNAME").unwrap_or_default())
 }
 
-/// Runs inside the agent's hook. Whatever goes wrong, the agent must not notice.
-pub fn forward() {
-    let mut event = Vec::new();
+/// Runs inside the agent's hook, which may say whose it is. Whatever goes wrong, the agent must not notice.
+pub fn forward(agent: &str) {
+    let mut event = format!("{agent}\n").into_bytes();
     let _ = std::io::stdin().take(MAX_EVENT).read_to_end(&mut event);
     #[cfg(unix)]
     let app = std::os::unix::net::UnixStream::connect(address()).inspect(|app| {
