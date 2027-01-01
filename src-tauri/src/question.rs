@@ -51,8 +51,8 @@ impl Question {
             Some(end) if !message.starts_with(b"{") => (&message[..end], &message[end + 1..]),
             _ => (&message[..0], message),
         };
-        // Windows PowerShell, which Grok Build's desktop app uses, puts a byte order mark first.
-        let event = event.strip_prefix("\u{feff}".as_bytes()).unwrap_or(event);
+        // Grok Build's desktop app uses PowerShell on Windows, which puts one or two byte order marks first.
+        let event = &event[event.iter().position(|byte| *byte == b'{')?..];
         let event: Value = serde_json::from_slice(event).ok()?;
         if event["hookEventName"] == "PreInvocation" {
             return Self::from_antigravity(&event);
@@ -202,7 +202,10 @@ mod tests {
             if hook.is_empty() {
                 assert_eq!(Question::from_hook(event.to_string().as_bytes()), expected, "from an older hook");
             }
-            assert_eq!(Question::from_hook(format!("{hook}\n\u{feff}{event}").as_bytes()), expected, "from PowerShell");
+            for marks in ["\u{feff}", "\u{feff}\u{feff}"] {
+                let message = format!("{hook}\n{marks}{event}\r\n");
+                assert_eq!(Question::from_hook(message.as_bytes()), expected, "from PowerShell");
+            }
             assert_eq!(asked(hook, event), expected);
         }
         let parts = json!([{"type": "text", "text": "为什么"}, {"type": "image"}, {"type": "text", "text": "这么慢"}]);
