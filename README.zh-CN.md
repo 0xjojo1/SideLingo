@@ -56,8 +56,7 @@ API 密钥我会自己在 App 里填，不要问我要。
 
 | | |
 | --- | --- |
-| **Mac 和 Windows** | Claude Code、Codex、Google Antigravity（AGY） |
-| **Mac** | Grok Build（原来的 Cursor）、GitHub Copilot、OpenCode、DeepSeek Harness、Kimi Code、Qwen Code、CodeBuddy、Qoder、Pi、Factory Droid、Devin |
+| **Mac 和 Windows** | Claude Code、Codex、Google Antigravity（AGY）、Grok Build（原来的 Cursor）、GitHub Copilot、OpenCode、DeepSeek Harness、Kimi Code、Qwen Code、CodeBuddy、Qoder、Pi、Factory Droid、Devin |
 | **暂不支持** | ZCode、Kiro、Trae、Auggie、Goose、Aider、Amp、Crush |
 
 没有你用的？[告诉我们](https://github.com/0xjojo1/SideLingo/issues/new?template=idea.yml)。
@@ -191,7 +190,7 @@ agy plugin uninstall sidelingo
 | Kimi Code | | `~/.kimi-code/config.toml` |
 | Qwen Code、CodeBuddy、Qoder | | `~/.qwen`、`~/.codebuddy`、`~/.qoder` 里的 `settings.json` |
 | Factory Droid | | `~/.factory/hooks.json` |
-| Devin | | `~/.config/devin/config.json` |
+| Devin | | `~/.config/devin/config.json`，Windows 上是 `%APPDATA%\devin\config.json` |
 
 再删掉 App、数据和密钥：
 

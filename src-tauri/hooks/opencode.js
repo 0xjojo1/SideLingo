@@ -1,9 +1,13 @@
 // Runs inside OpenCode. Passes each question on to the SideLingo app, and stays quiet when that is gone.
 import { spawn } from 'node:child_process';
 
+const APP = process.platform === 'win32'
+  ? `${process.env.LOCALAPPDATA}\\SideLingo\\sidelingo.exe`
+  : '/Applications/SideLingo.app/Contents/MacOS/sidelingo';
+
 function send(question) {
   try {
-    const app = spawn('/Applications/SideLingo.app/Contents/MacOS/sidelingo', ['hook', 'opencode'], { stdio: ['pipe', 'ignore', 'ignore'] });
+    const app = spawn(APP, ['hook', 'opencode'], { stdio: ['pipe', 'ignore', 'ignore'] });
     app.on('error', () => {});
     app.stdin.on('error', () => {});
     app.stdin.end(JSON.stringify({ hook_event_name: 'UserPromptSubmit', ...question }));

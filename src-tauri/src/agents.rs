@@ -11,7 +11,7 @@ use std::{env, fs, io};
 struct Agent {
     id: &'static str,
     name: &'static str,
-    /// Its commands, and its apps on a Mac. One of them has to be there: settings folders outlive the program.
+    /// Its commands and its apps. One of them has to be there: settings folders outlive the program.
     programs: &'static [&'static str],
     apps: &'static [&'static str],
     /// The file in the user's folder that connects it. Without one it is only recognised.
@@ -34,8 +34,14 @@ const AGENTS: &[Agent] = &[
     agent("antigravity", "Antigravity", &["agy"], &["Antigravity"], ".gemini/config/plugins/sidelingo/hooks.json"),
     // Cursor was renamed to Grok Build and kept its hooks.
     agent("grok", "Grok Build", &["grok", "cursor-agent"], &["Grok Build", "Cursor"], ".grok/hooks/sidelingo.json"),
-    // Visual Studio Code comes with it.
-    agent("copilot", "GitHub Copilot", &["copilot"], &["Visual Studio Code"], ".copilot/hooks/sidelingo.json"),
+    // Visual Studio Code comes with it, and has another name on Windows.
+    agent(
+        "copilot",
+        "GitHub Copilot",
+        &["copilot"],
+        &["Visual Studio Code", "Microsoft VS Code"],
+        ".copilot/hooks/sidelingo.json",
+    ),
     agent("opencode", "OpenCode", &["opencode"], &["OpenCode"], ".config/opencode/plugins/sidelingo/index.js"),
     agent("dsh", "DeepSeek Harness", &["dsh"], &["DeepSeek Harness"], ".dsh/profiles"),
     agent("kimi", "Kimi Code", &["kimi"], &[], ".kimi-code/config.toml"),
@@ -44,7 +50,13 @@ const AGENTS: &[Agent] = &[
     agent("qoder", "Qoder", &["qodercli"], &[], ".qoder/settings.json"),
     agent("pi", "Pi", &["pi"], &[], ".pi/agent/extensions/sidelingo.ts"),
     agent("droid", "Factory Droid", &["droid"], &[], ".factory/hooks.json"),
-    agent("devin", "Devin", &["devin"], &[], ".config/devin/config.json"),
+    agent(
+        "devin",
+        "Devin",
+        &["devin"],
+        &[],
+        if cfg!(windows) { "AppData/Roaming/devin/config.json" } else { ".config/devin/config.json" },
+    ),
     // Its hooks are accepted but do not run: https://github.com/zai-org/feedback/issues/167
     agent("zcode", "ZCode", &["zcode"], &["ZCode"], ""),
     agent("kiro", "Kiro", &["kiro-cli"], &["Kiro"], ""),
@@ -61,18 +73,13 @@ pub fn known(id: &[u8]) -> Option<&'static str> {
     AGENTS.iter().map(|agent| agent.id).find(|known| known.as_bytes() == id)
 }
 
-/// shortcut: only the first three on Windows, add the others once their hooks were tried there.
 fn can_connect(agent: &Agent) -> bool {
-    has_plugin(agent.id) || cfg!(target_os = "macos") && !agent.file.is_empty()
+    !agent.file.is_empty()
 }
 
-/// These install our plugin with their own commands.
-fn has_plugin(id: &str) -> bool {
-    matches!(id, "claude" | "codex" | "antigravity")
-}
-
-/// Where the installer puts the app. All the plugins look there.
-const APP: &str = "/Applications/SideLingo.app/Contents/MacOS/sidelingo";
+/// Where the installer puts the app. All the plugins look there, so a file that names it is connected.
+/// On Windows each shell writes the folder in its own way, and only the name is always the same.
+const APP: &str = if cfg!(windows) { "sidelingo.exe" } else { "/Applications/SideLingo.app/Contents/MacOS/sidelingo" };
 const PLUGIN: &str = "sidelingo@sidelingo";
 /// Grok Build's desktop app has its hooks here since it was called Cursor.
 const DESKTOP: &str = ".cursor/hooks.json";
@@ -80,9 +87,44 @@ const DESKTOP: &str = ".cursor/hooks.json";
 const DSH_PATCH: &str = "cordis.patch.yml";
 const DSH_ENTRY: &str = "id: sidelingo";
 
-/// The agent must not notice when the app is gone.
-fn hook(id: &str) -> String {
-    format!("{APP} hook {id} 2>/dev/null || true")
+/// The hook for one agent. The agent must not notice when the app is gone.
+fn hook(id: &str) -> Value {
+    if cfg!(windows) {
+        return windows_hook(id);
+    }
+    json!({"type": "command", "command": format!("{APP} hook {id} 2>/dev/null || true")})
+}
+
+/// On Windows each agent starts its hooks in another way.
+fn windows_hook(id: &str) -> Value {
+    match id {
+        // Without a shell.
+        "grok" | "qwen" | "qoder" => {
+            json!({"type": "command", "command": "cmd.exe", "args": ["/d", "/c", windows_command(id)]})
+        }
+        // In Git Bash. Never cmd.exe here: Git Bash turns its /c into a folder, and it would then run the question.
+        "codebuddy" | "devin" => {
+            let command = format!(r#""$LOCALAPPDATA/SideLingo/sidelingo.exe" hook {id} 2>/dev/null || true"#);
+            json!({"type": "command", "command": command})
+        }
+        // In cmd.exe or PowerShell. This works in both.
+        _ => json!({"type": "command", "command": format!("cmd.exe /d /c \"{}\"", windows_command(id))}),
+    }
+}
+
+/// For cmd.exe.
+fn windows_command(id: &str) -> String {
+    format!(r"cd /d %LOCALAPPDATA%\SideLingo 2>nul && .\sidelingo.exe hook {id} || exit 0")
+}
+
+/// Grok Build's desktop app waits for an answer before it sends the question. On Windows it uses PowerShell.
+fn desktop_hook() -> Value {
+    let answer = r#"'{"continue":true}'"#;
+    json!({"command": if cfg!(windows) {
+        format!("cmd.exe /d /c \"{}\"; {answer}", windows_command("grok"))
+    } else {
+        format!("{APP} hook grok 2>/dev/null; echo {answer}")
+    }})
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -120,6 +162,7 @@ impl Computer {
         let mut programs: Vec<_> = env::var_os("PATH").iter().flat_map(env::split_paths).collect();
         let usual = [".local/bin", ".grok/bin", ".kimi-code/bin", ".opencode/bin", ".bun/bin", ".npm-global/bin"];
         programs.extend(usual.iter().chain(&[".volta/bin", ".cargo/bin", "Library/pnpm"]).map(|bin| home.join(bin)));
+        programs.push(home.join("AppData/Roaming/npm"));
         programs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
         let node = fs::read_dir(home.join(".nvm/versions/node")).into_iter().flatten().flatten();
         programs.extend(node.map(|version| version.path().join("bin")));
@@ -132,7 +175,13 @@ impl Computer {
         } else {
             folder.join("agents")
         };
-        Self { apps: vec!["/Applications".into(), home.join("Applications")], home, programs, package }
+        let apps = if cfg!(windows) {
+            let everyone = env::var_os("ProgramFiles").map(PathBuf::from);
+            everyone.into_iter().chain([home.join("AppData/Local/Programs")]).collect()
+        } else {
+            vec!["/Applications".into(), home.join("Applications")]
+        };
+        Self { home, programs, apps, package }
     }
 
     fn program(&self, name: &str) -> Option<PathBuf> {
@@ -143,8 +192,9 @@ impl Computer {
     }
 
     fn has(&self, agent: &Agent) -> bool {
+        let ending = if cfg!(windows) { "" } else { ".app" };
         agent.programs.iter().any(|name| self.program(name).is_some())
-            || agent.apps.iter().any(|name| self.apps.iter().any(|apps| apps.join(format!("{name}.app")).is_dir()))
+            || agent.apps.iter().any(|name| self.apps.iter().any(|apps| apps.join(format!("{name}{ending}")).is_dir()))
     }
 
     fn read(&self, file: &str) -> String {
@@ -200,7 +250,7 @@ impl Computer {
         let run = |name: &str, args: &str| self.run(name, args).ok_or(io::Error::other("its own command failed"));
         let file = self.home.join(agent.file);
         // Claude Code's way of writing hooks, which most of the others took over.
-        let entry = json!({"hooks": [{"type": "command", "command": hook(id)}]});
+        let entry = json!({"hooks": [hook(id)]});
         let nested = ["hooks", "UserPromptSubmit"];
         let done = match id {
             // Adding the marketplace fails when an older copy of it is there. That one works too.
@@ -219,17 +269,13 @@ impl Computer {
                 replace(&file.with_file_name(name), &text)
             }),
             "grok" => {
-                // The desktop app waits for an answer before it sends the question.
-                let desktop = json!({"command": format!("{APP} hook grok 2>/dev/null; echo '{{\"continue\":true}}'")});
                 // The terminal and the desktop app read different files. When both are read, the question counts once.
                 add_hook(&file, json!({}), &nested, entry).and_then(|()| {
                     let file = self.home.join(DESKTOP);
-                    add_hook(&file, json!({"version": 1}), &["hooks", "beforeSubmitPrompt"], desktop)
+                    add_hook(&file, json!({"version": 1}), &["hooks", "beforeSubmitPrompt"], desktop_hook())
                 })
             }
-            "copilot" => {
-                add_hook(&file, json!({"version": 1}), &nested, json!({"type": "command", "command": hook(id)}))
-            }
+            "copilot" => add_hook(&file, json!({"version": 1}), &nested, hook(id)),
             "droid" => self.add_droid_hook(&file, entry),
             "kimi" => add_kimi_hook(&file),
             "dsh" => self.add_dsh_plugin(),
@@ -379,7 +425,8 @@ fn add_kimi_hook(file: &Path) -> io::Result<()> {
     if text.lines().any(|line| line.split_once('=').is_some_and(|(key, _)| key.trim() == "hooks")) {
         return Err(io::Error::other("config.toml lists its hooks in another form"));
     }
-    let entry = format!("[[hooks]]\nevent = \"UserPromptSubmit\"\ncommand = \"{}\"\n", hook("kimi"));
+    // JSON and TOML write such a text in the same way.
+    let entry = format!("[[hooks]]\nevent = \"UserPromptSubmit\"\ncommand = {}\n", hook("kimi")["command"]);
     replace(file, &if text.is_empty() { entry } else { format!("{}\n\n{entry}", text.trim_end()) })
 }
 
@@ -449,8 +496,8 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
     fn connecting_keeps_what_the_user_has() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         let desktop = r#"{"version": 1, "hooks": {"stop": [{"command": "mine"}], "afterFileEdit": []}, "own": 1}"#;
         let kimi = "default_model = \"k\"\n\n[[hooks]]\nevent = \"Stop\"\ncommand = \"mine\"";
@@ -463,11 +510,13 @@ mod tests {
                 (".dsh/profiles/desktop/cordis.patch.yml", "# mine\n- id: ui-chat\n  config: {}\n"),
             ],
         );
+        #[cfg(unix)]
         let private = here.home.join(".kimi-code/config.toml");
+        #[cfg(unix)]
         fs::set_permissions(&private, fs::Permissions::from_mode(0o600)).unwrap();
 
-        let ids: Vec<_> =
-            AGENTS.iter().filter(|agent| can_connect(agent) && !has_plugin(agent.id)).map(|a| a.id).collect();
+        // The first three install our plugin with their own commands.
+        let ids: Vec<_> = AGENTS[3..].iter().filter(|agent| can_connect(agent)).map(|agent| agent.id).collect();
         for id in &ids {
             here.connect(id).unwrap();
         }
@@ -489,6 +538,7 @@ mod tests {
         assert_eq!(after["hooks"]["beforeSubmitPrompt"].as_array().unwrap().len(), 1);
         assert_eq!(after.as_object().unwrap().keys().collect::<Vec<_>>(), ["version", "hooks", "own"]);
         assert!(before[1].starts_with(kimi));
+        #[cfg(unix)]
         assert_eq!(fs::metadata(private).unwrap().permissions().mode() & 0o777, 0o600, "it holds the user's keys");
         let entry = "- insert:\n    - id: sidelingo\n      name: ./sidelingo.mjs\n";
         assert_eq!(before[3], format!("# mine\n{entry}"));
@@ -501,7 +551,9 @@ mod tests {
     #[test]
     fn antigravity_works_without_its_command() {
         let folder = ".gemini/config/plugins/sidelingo";
-        let mut here = computer("desktop", &[("apps/Antigravity.app/Contents/Info.plist", "")]);
+        let app =
+            if cfg!(windows) { "apps/Antigravity/Antigravity.exe" } else { "apps/Antigravity.app/Contents/Info.plist" };
+        let mut here = computer("desktop", &[(app, "")]);
         here.package = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         assert_eq!(states(&here, &[]), [("antigravity", State::Available)]);
         here.connect("antigravity").unwrap();
@@ -516,7 +568,13 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
+    fn git_bash_never_starts_cmd() {
+        for id in ["codebuddy", "devin"] {
+            assert!(!windows_hook(id).to_string().contains("cmd"), "{id}");
+        }
+    }
+
+    #[test]
     fn a_file_that_is_not_understood_is_left_alone() {
         for (id, file, text) in [
             ("grok", ".cursor/hooks.json", "{ // my notes\n}"),

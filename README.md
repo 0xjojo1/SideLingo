@@ -56,8 +56,7 @@ Right-click the eyes and open **Agents**. It shows which agents on your computer
 
 | | |
 | --- | --- |
-| **Mac and Windows** | Claude Code, Codex, Google Antigravity (AGY) |
-| **Mac** | Grok Build (it used to be Cursor), GitHub Copilot, OpenCode, DeepSeek Harness, Kimi Code, Qwen Code, CodeBuddy, Qoder, Pi, Factory Droid, Devin |
+| **Mac and Windows** | Claude Code, Codex, Google Antigravity (AGY), Grok Build (it used to be Cursor), GitHub Copilot, OpenCode, DeepSeek Harness, Kimi Code, Qwen Code, CodeBuddy, Qoder, Pi, Factory Droid, Devin |
 | **Not yet** | ZCode, Kiro, Trae, Auggie, Goose, Aider, Amp, Crush |
 
 Missing yours? [Ask for it](https://github.com/0xjojo1/SideLingo/issues/new?template=idea.yml).
@@ -193,7 +192,7 @@ For the others, delete our file or take our entry out of theirs. Look for `sidel
 | Kimi Code | | `~/.kimi-code/config.toml` |
 | Qwen Code, CodeBuddy, Qoder | | `settings.json` in `~/.qwen`, `~/.codebuddy`, `~/.qoder` |
 | Factory Droid | | `~/.factory/hooks.json` |
-| Devin | | `~/.config/devin/config.json` |
+| Devin | | `~/.config/devin/config.json`, on Windows `%APPDATA%\devin\config.json` |
 
 Then remove the app, its data and its keys:
 
