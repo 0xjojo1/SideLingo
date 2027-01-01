@@ -31,7 +31,11 @@ pub struct LocalModel {
     child: Child,
     port: u16,
     key: String,
+    used: Instant,
 }
+
+/// A loaded model holds on to gigabytes of memory and never quite rests.
+const IDLE: Duration = Duration::from_secs(10 * 60);
 
 fn find_server() -> Option<PathBuf> {
     let name = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };
@@ -95,8 +99,8 @@ impl LocalModel {
             .spawn()
             .map_err(|_| Failure::ModelFailed)?;
 
-        let mut model = Self { file: model.into(), child, port, key };
         let started = Instant::now();
+        let mut model = Self { file: model.into(), child, port, key, used: started };
         while started.elapsed() < Duration::from_secs(60) && model.is_running() {
             let health = http.get(format!("http://127.0.0.1:{port}/health")).send().await;
             if health.is_ok_and(|answer| answer.status().is_success()) {
@@ -122,7 +126,13 @@ impl LocalModel {
         serde_json::from_value(props["voices"].clone()).ok()
     }
 
-    pub fn endpoint(&self) -> Endpoint {
+    /// Nobody has asked for it in a while.
+    pub fn is_idle(&self) -> bool {
+        self.used.elapsed() > IDLE
+    }
+
+    pub fn endpoint(&mut self) -> Endpoint {
+        self.used = Instant::now();
         Endpoint {
             url: format!("http://127.0.0.1:{}/v1", self.port),
             key: self.key.clone(),

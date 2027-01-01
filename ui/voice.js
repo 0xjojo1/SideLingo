@@ -132,7 +132,7 @@ async function play(sound, length, follow = () => {}, done = () => {}) {
     if (mine !== current || source !== playing) return;
     const at = output.currentTime - start;
     follow(Math.max(0, (at - sound.from) / (sound.to - sound.from)) * length);
-    if (at < sound.to) requestAnimationFrame(step);
+    if (at < sound.to) setTimeout(step, 40); // often enough for words, and nothing is drawn in between
   };
   step();
 }

@@ -64,17 +64,18 @@ function back() {
   } else go({ settings: 'menu', favorites: 'menu', menu: under }[view] ?? 'idle');
 }
 
-/** Keeps an open shape on the screen when its resting place is low. */
-function settle() {
-  const section = $(view);
-  const height = section ? section.offsetHeight : 60;
-  const top = Math.max(0, Math.min(settings.top, innerHeight - height - 8));
-  side.style.setProperty('--top', `${top}px`);
-}
+let shape = [];
 
-function reportShape() {
-  const box = side.getBoundingClientRect();
-  invoke('set_shape', { shape: [box.left, box.top, box.right, box.bottom] });
+/** Makes the shape as large as what it holds, and keeps it on the screen when its resting place is low. */
+function settle() {
+  const width = { idle: near ? 52 : 38, think: 104, menu: 320 }[view] ?? 476;
+  const height = $(view)?.offsetHeight ?? 60;
+  const top = Math.max(0, Math.min(settings.top, innerHeight - height - 8));
+  const next = [innerWidth - width, top, innerWidth, top + height];
+  if (next.join() === shape.join()) return;
+  shape = next;
+  for (const [name, size] of Object.entries({ width, height, top })) side.style.setProperty(`--${name}`, `${size}px`);
+  invoke('set_shape', { shape }); // where it is going, once, and not every step on the way
 }
 
 /** Goes back to the edge by itself, unless the pointer is on it, it is still reading or a word is being picked. */
@@ -86,7 +87,7 @@ function rest() {
 }
 
 function look(x, y, blink) {
-  eyes.querySelector('g').style.transform = `translate(${x}px, ${y}px) scaleY(${blink ? 0.12 : 1})`;
+  eyes.querySelector('svg').style.transform = `translate(${x / 0.34}%, ${y / 0.34}%) scaleY(${blink ? 0.12 : 1})`; // in units of its 34 wide viewBox
 }
 
 function gaze() {
@@ -137,8 +138,7 @@ eyes.onpointerdown = (down) => {
     if (!moved) return;
     side.classList.add('dragging');
     settings.top = Math.max(0, Math.min(from + move.clientY - down.clientY, innerHeight - side.offsetHeight));
-    side.style.setProperty('--top', `${settings.top}px`);
-    reportShape();
+    settle();
   };
   eyes.onpointerup = eyes.onpointercancel = () => {
     eyes.onpointermove = eyes.onpointerup = eyes.onpointercancel = null;
@@ -190,6 +190,8 @@ function drawSaved() {
 
 /** Words up to `at` in sentence `line` are lit. Without a sentence, everything is. */
 function light(line = Infinity, at = Infinity) {
+  const next = [...$('lines').children[line]?.children ?? []].findLast((span) => span.dataset.at <= at);
+  if (next && next === spoken) return; // asked many times a second, but a word lasts longer
   spoken = null;
   [...$('lines').children].forEach((button, i) => {
     for (const span of button.children) {
@@ -222,10 +224,8 @@ function hush() {
 
 // ---- Listen buttons ----
 
-const SOUND = `<svg viewBox="0 0 20 20" aria-hidden="true">
-  <g class="speaker"><path d="M3 8v4h2.6L10 15.5v-11L5.6 8z"/><path class="line" d="M13 7.6a3.4 3.4 0 0 1 0 4.8M15.2 5.2a6.8 6.8 0 0 1 0 9.6"/></g>
-  <g class="bars line"><path d="M4 7v6"/><path d="M8 4v12"/><path d="M12 6v8"/><path d="M16 8v4"/></g>
-</svg>`;
+const SOUND = '<svg class="speaker" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h2.6L10 15.5v-11L5.6 8z"/><path class="line" d="M13 7.6a3.4 3.4 0 0 1 0 4.8M15.2 5.2a6.8 6.8 0 0 1 0 9.6"/></svg>'
+  + '<span class="bars"><i></i><i></i><i></i><i></i></span>';
 
 /** `state` is empty, "preparing" while the voice is being made, or "playing". */
 function drawSound(button, state = '') {
@@ -862,7 +862,7 @@ await Promise.all([
   listen('problem', unlessBusy(showProblem)),
   listen('menu', () => (view === 'menu' ? back() : go('menu'))),
   listen('agents', findAgents),
-  listen('near', (event) => { near = event.payload; draw(); rest(); }),
+  listen('near', (event) => { near = event.payload; draw(); settle(); rest(); }),
   listen('card', (event) => {
     if (view === 'read') hush();
     showCard(event.payload);
@@ -875,8 +875,8 @@ await Promise.all([
 addEventListener('keydown', (event) => event.key === 'Escape' && back());
 addEventListener('resize', settle);
 speechSynthesis.onvoiceschanged = drawSettings;
-new ResizeObserver(reportShape).observe(side);
-side.addEventListener('transitionend', reportShape);
+const sizes = new ResizeObserver(settle);
+for (const section of all('section')) sizes.observe(section);
 drawSettings();
 go('idle');
 findAgents();

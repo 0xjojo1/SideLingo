@@ -77,7 +77,7 @@ impl App {
             *model = None;
             *model = Some(LocalModel::start(file, &self.http).await?);
         }
-        Ok(model.as_ref().unwrap().endpoint())
+        Ok(model.as_mut().unwrap().endpoint())
     }
 
     /// Keeps a model loaded only while it is going to be used.
@@ -93,6 +93,16 @@ impl App {
         }
         *self.model.lock().await = None;
         Ok(())
+    }
+
+    /// Frees the models that are not being used. The next question starts them again.
+    async fn free_idle_models(&self) {
+        for slot in [&self.model, &self.speaker] {
+            let mut model = slot.lock().await;
+            if model.as_ref().is_some_and(LocalModel::is_idle) {
+                *model = None;
+            }
+        }
     }
 
     fn cancel_job(&self) {
@@ -151,6 +161,10 @@ async fn answer(app: &AppHandle, settings: &Settings, text: &str) {
     let state = app.state::<App>();
     let started = Instant::now();
     let _ = app.emit("thinking", ());
+    if wants_speaker(settings) {
+        let handle = app.clone(); // it may have been freed, so it starts while the sentences are being made
+        spawn(async move { drop(handle.state::<App>().speech_endpoint().await) });
+    }
     let result = match state.endpoint().await {
         Ok(endpoint) => translate(&state.http, &endpoint, settings, text).await,
         Err(failure) => Err(failure),
@@ -409,7 +423,8 @@ fn quit(app: AppHandle) {
 }
 
 /// A full-height strip on the right edge. Everything outside the visible shape lets clicks through.
-fn place(window: &WebviewWindow) -> Option<()> {
+/// Returns where its corner is and how many pixels make a point.
+fn place(window: &WebviewWindow) -> Option<(tauri::PhysicalPosition<i32>, f64)> {
     let monitor = window.primary_monitor().ok()??;
     let (area, scale) = (monitor.work_area(), monitor.scale_factor());
     let width = (WINDOW_WIDTH * scale) as u32;
@@ -420,29 +435,62 @@ fn place(window: &WebviewWindow) -> Option<()> {
         window.set_size(size).ok()?;
         window.set_position(position).ok()?;
     }
-    Some(())
+    Some((window.outer_position().ok()?, window.scale_factor().ok()?))
+}
+
+/// How far a point is from the shape, 0 when it is on it.
+fn distance([left, top, right, bottom]: [f64; 4], x: f64, y: f64) -> f64 {
+    (left - x).max(x - right).max(0.0).hypot((top - y).max(y - bottom).max(0.0))
 }
 
 async fn follow_cursor(window: WebviewWindow) {
     let mut inside = None;
-    for tick in 0..=u64::MAX {
-        if tick % 50 == 0 {
-            place(&window); // a screen may have been added, removed or resized
+    let (mut corner, mut placed) = (place(&window), Instant::now());
+    loop {
+        if placed.elapsed() > Duration::from_secs(3) {
+            (corner, placed) = (place(&window), Instant::now()); // a screen may have been added, removed or resized
         }
-        if let (Ok(cursor), Ok(origin), Ok(scale)) =
-            (window.cursor_position(), window.outer_position(), window.scale_factor())
-        {
+        let mut far = 0.0;
+        if let (Some((origin, scale)), Ok(cursor)) = (corner, window.cursor_position()) {
             let (x, y) = ((cursor.x - origin.x as f64) / scale, (cursor.y - origin.y as f64) / scale);
-            let [left, top, right, bottom] = *window.state::<App>().shape.lock().unwrap();
-            let now = x >= left && x <= right && y >= top && y <= bottom;
+            far = distance(*window.state::<App>().shape.lock().unwrap(), x, y);
+            let now = far == 0.0;
             if inside != Some(now) {
                 inside = Some(now);
                 let _ = window.set_ignore_cursor_events(!now);
                 let _ = window.emit("near", now);
             }
         }
-        tokio::time::sleep(Duration::from_millis(60)).await;
+        // A pointer that is far away needs a while to get here, so it is looked at less often.
+        tokio::time::sleep(Duration::from_millis((far / 4.0).clamp(60.0, 250.0) as u64)).await;
     }
+}
+
+/// WebKit draws 60 times a second, even on a screen that can show 120. Only its private settings can change that,
+/// so this asks first whether they are there.
+#[cfg(target_os = "macos")]
+fn draw_at_full_speed(window: &WebviewWindow) -> tauri::Result<()> {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send, sel};
+    window.with_webview(|view| unsafe {
+        let kind = class!(WKPreferences);
+        let set = sel!(_setEnabled:forFeature:);
+        if kind.class_method(sel!(_features)).is_none() || kind.instance_method(set).is_none() {
+            return;
+        }
+        let configuration: *mut AnyObject = msg_send![view.inner().cast::<AnyObject>(), configuration];
+        let preferences: *mut AnyObject = msg_send![configuration, preferences];
+        let features: *mut AnyObject = msg_send![kind, _features];
+        let count: usize = msg_send![features, count];
+        for i in 0..count {
+            let feature: *mut AnyObject = msg_send![features, objectAtIndex: i];
+            let key: *mut AnyObject = msg_send![feature, key];
+            let key: *const std::ffi::c_char = msg_send![key, UTF8String];
+            if std::ffi::CStr::from_ptr(key) == c"PreferPageRenderingUpdatesNear60FPSEnabled" {
+                let _: () = msg_send![preferences, _setEnabled: false, forFeature: feature];
+            }
+        }
+    })
 }
 
 fn main() {
@@ -512,7 +560,16 @@ fn main() {
                 .accept_first_mouse(true)
                 .build()?;
             window.set_ignore_cursor_events(true)?;
+            #[cfg(target_os = "macos")]
+            draw_at_full_speed(&window)?;
             spawn(follow_cursor(window));
+            let handle = app.handle().clone();
+            spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    handle.state::<App>().free_idle_models().await;
+                }
+            });
 
             // A Mac tints this black mark to suit the menu bar. Windows would show it black on a dark taskbar.
             #[cfg(target_os = "macos")]
@@ -560,6 +617,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distance_is_measured_from_the_edge_of_the_shape() {
+        let shape = [500.0, 100.0, 540.0, 160.0];
+        assert_eq!(distance(shape, 520.0, 130.0), 0.0);
+        assert_eq!(distance(shape, 500.0, 160.0), 0.0); // the edge is part of it
+        assert_eq!(distance(shape, 540.0, 90.0), 10.0);
+        assert_eq!(distance(shape, 470.0, 200.0), 50.0);
+    }
 
     #[test]
     fn settings_change_keeps_the_voice_only_within_its_language() {
