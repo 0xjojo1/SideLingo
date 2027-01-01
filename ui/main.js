@@ -79,11 +79,12 @@ function settle() {
 }
 
 /** Goes back to the edge by itself, unless the pointer is on it, it is still reading or a word is being picked. */
-function rest() {
+function rest(heard) {
   clearTimeout(resting);
   if (near || spoken || picking || !['read', 'menu'].includes(view)) return;
-  const time = view === 'read' ? Math.max(REST, card.lines.join('').length * 70) : REST;
-  resting = setTimeout(() => go('idle'), time);
+  // Time to look over and then read as a learner does, 150 words a minute. A card that was read aloud needs less.
+  const count = () => card.lines.flatMap((line) => words(line, card.lang)).filter(({ size }) => size).length;
+  resting = setTimeout(() => go('idle'), view === 'read' && !heard ? 3000 + count() * 400 : REST);
 }
 
 function look(x, y, blink) {
@@ -211,7 +212,7 @@ function read(line, goOn) {
     explain(failure);
     if (goOn && line + 1 < card.lines.length) return read(line + 1, true);
     hush();
-    rest();
+    rest(true);
   });
 }
 
