@@ -3,7 +3,7 @@ use crate::translate::Failure;
 use reqwest::{Client, StatusCode, header::RANGE};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -108,15 +108,16 @@ fn not_fetched(error: reqwest::Error) -> Failure {
 
 /// Adds to `part` what is missing from it.
 async fn fetch_file(http: &Client, url: &str, part: &Path, size: u64, progress: impl Fn(u64)) -> Result<(), Failure> {
-    let mut file = OpenOptions::new().create(true).append(true).open(part).map_err(not_saved)?;
-    let mut done = file.metadata().map_err(not_saved)?.len();
+    // Not opened for appending: Windows does not let such a file be emptied.
+    let mut file = OpenOptions::new().create(true).write(true).truncate(false).open(part).map_err(not_saved)?;
+    let mut done = file.seek(SeekFrom::End(0)).map_err(not_saved)?;
     if done == size {
         return Ok(());
     }
     let request = http.get(url).header(RANGE, format!("bytes={done}-"));
     let mut answer = request.send().await.and_then(|answer| answer.error_for_status()).map_err(not_fetched)?;
     if answer.status() != StatusCode::PARTIAL_CONTENT {
-        file.set_len(0).map_err(not_saved)?; // it sends everything from the start
+        file.set_len(0).and_then(|()| file.rewind()).map_err(not_saved)?; // it sends everything from the start
         done = 0;
     }
     let mut told = Instant::now();
