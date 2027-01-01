@@ -102,6 +102,9 @@ mark { margin: 0 3px; border-radius: 3px; background: var(--ink); color: var(--b
 [data-icon="file"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 5h4.5l1.6 2h6.9v8.5h-13z'/%3E%3C/svg%3E"); }
 [data-icon="connect"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4.5v11M4.5 10h11'/%3E%3C/svg%3E"); }
 [data-icon="steps"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 5.5h8.5M8 10h8.5M8 14.5h8.5M3.9 5.5h.2M3.9 10h.2M3.9 14.5h.2'/%3E%3C/svg%3E"); }
+[data-icon="download"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 3.5v9M6.2 9 10 12.8 13.8 9M4 16.5h12'/%3E%3C/svg%3E"); }
+[data-icon="stop"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath fill='%23000' d='M6 6h8v8H6z'/%3E%3C/svg%3E"); }
+[data-icon="copy"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 7.5h8.5V16H7.5zM12.5 4H4v8.5'/%3E%3C/svg%3E"); }
 
 #menu { width: 320px; padding: 20px 12px 12px; }
 hr { height: 1px; margin: 6px 12px; border: 0; background: var(--line); }
@@ -134,12 +137,26 @@ hr { height: 1px; margin: 6px 12px; border: 0; background: var(--line); }
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='16' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 6l3-3 3 3M2 10l3 3 3-3'/%3E%3C/svg%3E") no-repeat right center;
 }
 .lead { margin: 10px 0 8px; line-height: 26px; }
+.lead[hidden] + .note { margin-top: 10px; }
 form label.soft { display: block; margin-top: 14px; font-size: 14px; line-height: 20px; }
 form input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); }
 form input { display: block; width: 100%; height: 46px; margin-top: 6px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--fill); color: var(--ink); font-size: 16px; user-select: text; -webkit-user-select: text; }
 form .note { margin-top: 16px; }
 .status { margin-top: 8px; }
 .status:empty { display: none; }
+
+/* What is missing for the models on this computer: the command for llama.cpp and a download. */
+.offer { margin: 14px 0 4px; padding: 14px 16px; border-radius: 18px; background: var(--fill); }
+.offer > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.offer .server:not([hidden]) + .model:not([hidden]) { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.offer .model > div { flex: 1; }
+.offer b { display: block; font-weight: 500; }
+.offer small { font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.offer .note, .bar { flex-basis: 100%; margin: 0; }
+.offer code { flex: 1; height: 40px; padding: 0 14px; border-radius: 12px; background: var(--bg); font: 14px/40px ui-monospace, Menlo, Consolas, monospace; user-select: text; -webkit-user-select: text; }
+.offer .pill:not(.main) { background: var(--press); }
+.bar { height: 4px; border-radius: 2px; overflow: hidden; background: var(--press); }
+.bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform 250ms linear; }
 
 #agents h2 { margin: 16px 0 2px; font-size: 14px; font-weight: 400; line-height: 20px; color: var(--soft); }
 #agents h2:first-child { margin-top: 0; }
@@ -166,6 +183,7 @@ form .note { margin-top: 16px; }
 .bars i:nth-child(4) { height: 6px; animation-delay: -600ms !important; }
 @keyframes bars { from { transform: scaleY(0.35); } to { transform: scaleY(1); } }
 @keyframes wait { from { opacity: 0.3; } to { opacity: 1; } }
+.waiting { animation: wait 700ms ease-in-out infinite alternate; }
 
 #favorites { padding-right: 28px; }
 #favorites .note { margin: 8px 72px 0 0; }
@@ -196,6 +214,11 @@ h1 { font-size: 22px; font-weight: 500; line-height: 30px; }
 [data-view="menu"] #eyes { --w: 80px; --h: 60px; --scale: 0.833; }
 #eyes span { position: absolute; top: -24px; right: -24px; transform: translate(calc(var(--w) / -2), calc(var(--h) / 2)) scale(var(--scale)); transition: transform var(--move); will-change: transform; }
 #eyes svg { display: block; width: 48px; height: 48px; overflow: visible; fill: currentColor; transition: transform 220ms ease-out; will-change: transform; }
+/* While a question is being translated they look around. While the model for it is being loaded they are shut and breathe. */
+[data-view="think"] #eyes svg { animation: wander 2s ease-in-out infinite; }
+[data-view="think"] .asleep #eyes svg { animation: breathe 900ms ease-in-out infinite alternate; }
+@keyframes wander { 0%, 12%, 100% { translate: 0 0; } 30% { translate: 5px -2px; } 45%, 62% { translate: 11px 0; } 82% { translate: 5px 3px; } }
+@keyframes breathe { from { translate: 5px 3px; opacity: 0.35; } to { translate: 5px 1px; opacity: 1; } }
 #eyes .shut { display: none; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; }
 .asleep #eyes .shut { display: inline; }
 .asleep #eyes .open { display: none; }

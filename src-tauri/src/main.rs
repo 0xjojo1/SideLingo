@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agents;
+mod download;
 mod favorites;
 mod hook;
 mod local_model;
@@ -11,11 +12,11 @@ mod translate;
 
 use agents::Computer;
 use favorites::{Favorite, Word};
-use local_model::{LocalModel, is_zonos, voice_model};
+use local_model::{LocalModel, is_zonos, missing_server, voice_model};
 use question::Question;
 use serde_json::{Map, Value, json};
 use settings::Settings;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,6 +40,8 @@ struct App {
     heard: Mutex<BTreeSet<&'static str>>,
     /// Where the visible shape is inside the window: left, top, right, bottom.
     shape: Mutex<[f64; 4]>,
+    /// The models being downloaded, by name.
+    downloads: Mutex<HashMap<&'static str, tokio::task::AbortHandle>>,
     /// A broken setup is shown once, not after every question.
     complained: AtomicBool,
 }
@@ -160,13 +163,20 @@ fn on_event(app: &AppHandle, event: Vec<u8>) {
 async fn answer(app: &AppHandle, settings: &Settings, text: &str) {
     let state = app.state::<App>();
     let started = Instant::now();
-    let _ = app.emit("thinking", ());
+    // Somebody else holding the model means that it is just being loaded.
+    let asleep = settings.engine == "local" && state.model.try_lock().map_or(true, |model| model.is_none());
+    let _ = app.emit("thinking", asleep);
     if wants_speaker(settings) {
         let handle = app.clone(); // it may have been freed, so it starts while the sentences are being made
         spawn(async move { drop(handle.state::<App>().speech_endpoint().await) });
     }
     let result = match state.endpoint().await {
-        Ok(endpoint) => translate(&state.http, &endpoint, settings, text).await,
+        Ok(endpoint) => {
+            if asleep {
+                let _ = app.emit("thinking", false);
+            }
+            translate(&state.http, &endpoint, settings, text).await
+        }
         Err(failure) => Err(failure),
     };
     match result {
@@ -198,9 +208,17 @@ async fn refresh_model(app: &AppHandle) {
 
 #[tauri::command]
 fn get_settings(state: State<App>) -> Value {
-    let mut settings = json!(state.settings());
+    let now = state.settings();
+    let voice = voice_model(&now.target);
+    let offer = |pack: &download::Pack| json!({"name": pack.name, "size": pack.size()});
+    let mut settings = json!(now);
+    settings["offers"] = json!({
+        "translation": (!now.model_path.is_file()).then(|| offer(&download::TRANSLATION)),
+        "voice": download::voice(&now.target).filter(|_| voice.is_none()).map(offer),
+    });
+    settings["missing_server"] = missing_server().into();
     // true for a native voice, false for borrowed ones, null for none
-    settings["native_voice"] = voice_model(&state.settings().target).map(|(_, native)| native).into();
+    settings["native_voice"] = voice.map(|(_, native)| native).into();
     settings
 }
 
@@ -347,6 +365,44 @@ async fn pick_model(app: AppHandle) -> bool {
     }
     refresh_model(&app).await;
     true
+}
+
+/// Downloads a recommended model and switches to it. After a stop, the next call goes on from there.
+#[tauri::command]
+async fn download_model(app: AppHandle, name: String) -> Result<(), Failure> {
+    let state = app.state::<App>();
+    let pack = download::named(&name).ok_or(Failure::DownloadFailed)?;
+    let job = {
+        let mut downloads = state.downloads.lock().unwrap();
+        if downloads.get(pack.name).is_some_and(|job| !job.is_finished()) {
+            return Err(Failure::Stopped); // two would write to the same file
+        }
+        let handle = app.clone();
+        let tell = move |done| drop(handle.emit("download", json!({"name": pack.name, "done": done})));
+        let job = spawn(async move { pack.fetch(&local_model::folder(), tell).await });
+        downloads.insert(pack.name, job.inner().abort_handle());
+        job
+    };
+    let file = job.await.unwrap_or(Err(Failure::Stopped))?;
+    {
+        let mut settings = state.settings.lock().unwrap();
+        if pack.name == download::TRANSLATION.name {
+            settings.engine = "local".into();
+            settings.model_path = file;
+        } else {
+            settings.voice_engine = "local".into();
+        }
+        let _ = settings.save();
+    }
+    refresh_model(&app).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_download(state: State<App>, name: String) {
+    if let Some(job) = state.downloads.lock().unwrap().get(name.as_str()) {
+        job.abort();
+    }
 }
 
 #[tauri::command]
@@ -519,6 +575,7 @@ fn main() {
             seen: Default::default(),
             heard: Default::default(),
             shape: Default::default(),
+            downloads: Default::default(),
             complained: Default::default(),
         })
         .invoke_handler(tauri::generate_handler![
@@ -530,6 +587,8 @@ fn main() {
             read_aloud,
             local_voices,
             pick_model,
+            download_model,
+            stop_download,
             get_agents,
             connect_agent,
             open_agent_page,

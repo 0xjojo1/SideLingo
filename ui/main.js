@@ -26,6 +26,8 @@ let tab = 'language';
 let engine = settings.engine;
 let voiceEngine = settings.voice_engine;
 let spoken = null; // the word being spoken
+let silent = false; // whether the voice for it is still being made
+let waking = false; // whether the model on this computer is being loaded
 let sounding = null; // the button outside the card that is reading something aloud
 let resting;
 let agents = []; // { id, name, state }, only those on this computer
@@ -102,9 +104,10 @@ function gaze() {
 
 function draw() {
   side.classList.toggle('near', near);
-  side.classList.toggle('asleep', settings.paused || view === 'problem' || document.activeElement?.type === 'password');
+  side.classList.toggle('asleep', settings.paused || view === 'problem' || (view === 'think' && waking) || document.activeElement?.type === 'password');
   look(...gaze());
   drawSound($('replay'), spoken ? 'playing' : '');
+  if (spoken && silent) $('replay').dataset.state = 'preparing'; // it can be stopped already
   const label = view === 'idle' ? (card && !settings.paused ? 'last' : 'menu') : !goesBack() ? 'menu' : view === 'menu' && under === 'idle' ? 'fold' : 'back';
   eyes.setAttribute('aria-label', t(label));
 }
@@ -206,9 +209,16 @@ function light(line = Infinity, at = Infinity) {
 
 function read(line, goOn) {
   clearTimeout(resting);
+  silent = true;
   light(line, 0);
   if (goOn && line + 1 < card.lines.length) voice.prepare(card.lines[line + 1], card.lang, settings);
-  voice.say(card.lines[line], card.lang, settings, (at) => light(line, at), (failure) => {
+  voice.say(card.lines[line], card.lang, settings, (at) => {
+    if (silent) {
+      silent = false;
+      draw();
+    }
+    light(line, at);
+  }, (failure) => {
     explain(failure);
     if (goOn && line + 1 < card.lines.length) return read(line + 1, true);
     hush();
@@ -384,6 +394,7 @@ function describe(node, { text, base, meaning, note }, lang, instead) {
   form.textContent = base ? `${t('baseForm')} ${base}` : '';
   means.textContent = meaning || instead;
   means.classList.toggle('soft', !meaning);
+  means.classList.toggle('waiting', !meaning && instead === t('lookingUp'));
   more.textContent = note ?? '';
 }
 
@@ -529,6 +540,7 @@ function openTab(next) {
   drawSettings();
   translation.fill();
   speech.fill();
+  lookForModels();
 }
 
 function options(select, codes, name) {
@@ -556,7 +568,9 @@ function drawSettings() {
   for (const node of all('[data-voice-page]')) node.hidden = (node.dataset.voicePage === 'api') !== (voiceEngine === 'api');
   for (const node of all('[data-label]')) node.setAttribute('aria-label', t(node.dataset.label));
   drawVoices();
+  drawOffers();
   $('model-name').textContent = settings.model_path.split(/[/\\]/).at(-1);
+  $('model-name').hidden = Boolean(settings.offers.translation);
   drawSaved();
   drawAgents();
   if (view === 'settings') settle();
@@ -590,15 +604,19 @@ async function drawVoices() {
   $('voice-note').textContent = t(native ? 'localVoiceNote' : native === false ? 'borrowedVoiceNote' : 'localVoiceMissing');
   list([]);
   if (native === null || view !== 'settings' || tab !== 'voice') return; // asking for the list loads the model
+  $('voice-status').textContent = t('loadingModel');
+  $('voice-status').classList.add('waiting');
   try {
     const voices = await voice.voicesOnThisComputer(lang);
     if (voiceEngine === 'local' && settings.target === lang) {
       const choices = voices.map((id) => [id, voiceName(id, !native)]);
       list(native ? choices : [['', t('systemVoice')], ...choices], settings.local_voice);
     }
+    if ($('voice-status').classList.contains('waiting')) $('voice-status').textContent = '';
   } catch (failure) {
     $('voice-status').textContent = reason(failure);
   }
+  $('voice-status').classList.remove('waiting');
 }
 
 $('own-voice').onchange = () => {
@@ -612,7 +630,8 @@ for (const node of all('[data-voice-engine]')) {
     voiceEngine = node.dataset.voiceEngine;
     $('voice-status').textContent = '';
     // As with translations, an online service is switched on by its test.
-    if (voiceEngine !== 'api' && settings.voice_engine !== voiceEngine) change({ voice_engine: voiceEngine });
+    const ready = { system: true, local: !settings.offers.voice }[voiceEngine]; // a download switches to it when it is done
+    if (ready && settings.voice_engine !== voiceEngine) change({ voice_engine: voiceEngine });
     else drawSettings();
   };
 }
@@ -631,8 +650,8 @@ for (const node of all('select[data-set]')) {
 for (const node of all('[data-engine]')) {
   node.onclick = () => {
     engine = node.dataset.engine;
-    // Your own API is switched on by the test, not by looking at its page.
-    if (engine === 'local' && settings.engine !== 'local') change({ engine });
+    // Your own API is switched on by the test and a model by its download, not by looking at their pages.
+    if (engine === 'local' && settings.engine !== 'local' && !settings.offers.translation) change({ engine });
     else drawSettings();
   };
 }
@@ -831,6 +850,78 @@ speech.fill = () => {
   useRegion(azureRegion(settings.speech_url) ?? settings.speech_region);
 };
 
+// ---- Downloading the recommended models ----
+
+const downloads = {}; // by name: { done, running, failure }
+
+for (const node of all('[data-offer]')) {
+  node.className = 'offer';
+  node.innerHTML = `<div class="server"><p class="note soft"></p><code></code><button class="pill" data-icon="copy"></button></div>
+    <div class="model"><div><b></b><small class="soft"></small></div><button></button><i><i></i></i><p class="note status" role="status"></p></div>`;
+  const copy = node.querySelector('.server button');
+  copy.onclick = () => {
+    getSelection().selectAllChildren(node.querySelector('code'));
+    copy.textContent = t(document.execCommand('copy') ? 'copied' : 'copy');
+  };
+  node.querySelector('.model button').onclick = () => {
+    const { name } = settings.offers[node.dataset.offer];
+    if (downloads[name]?.running) invoke('stop_download', { name });
+    else download(node.dataset.offer, name);
+  };
+}
+
+const gigabytes = (bytes) => (bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
+
+function drawOffers() {
+  for (const node of all('[data-offer]')) {
+    const offer = settings.offers[node.dataset.offer], command = settings.missing_server, [server, model] = node.children;
+    node.hidden = !(offer || command) || (node.dataset.offer === 'voice' && (voiceEngine !== 'local' || settings.target === 'zh-Hant'));
+    server.hidden = !command;
+    server.querySelector('p').textContent = t('needsServer');
+    server.querySelector('code').textContent = command;
+    server.querySelector('button').textContent = t('copy');
+    model.hidden = !offer;
+    if (!offer) continue;
+    const { done = 0, running, failure } = downloads[offer.name] ?? {}, [about, button, bar, status] = model.children;
+    const ending = running && done === offer.size;
+    const part = ending ? t('almostDone') : done ? `${gigabytes(done)} / ${gigabytes(offer.size)}` : gigabytes(offer.size);
+    about.children[0].textContent = offer.name;
+    about.children[1].textContent = `${t('recommended')} · ${part}`;
+    button.hidden = ending; // too late to stop it
+    button.className = running ? 'pill' : 'pill main';
+    button.dataset.icon = running ? 'stop' : 'download';
+    button.textContent = t(running ? 'stop' : 'download');
+    bar.hidden = !done && !running;
+    bar.className = running && !done ? 'bar waiting' : 'bar';
+    bar.firstChild.style.transform = `scaleX(${done / offer.size})`;
+    status.className = failure ? 'note status' : 'note status soft';
+    status.textContent = failure ? t(failure) : done || running ? '' : t('downloadNote');
+  }
+}
+
+async function download(kind, name) {
+  downloads[name] = { ...downloads[name], running: true, failure: null };
+  drawOffers();
+  try {
+    await invoke('download_model', { name });
+    delete downloads[name];
+    settings = await invoke('get_settings');
+    if (kind === 'voice') voiceEngine = settings.voice_engine;
+    else engine = settings.engine;
+  } catch (failure) {
+    Object.assign(downloads[name], { running: false, failure: failure === 'stopped' ? null : failure });
+  }
+  drawSettings();
+}
+
+/** Models and llama.cpp may have been put there by hand in the meantime. */
+async function lookForModels() {
+  const { offers, missing_server, native_voice } = await invoke('get_settings'), found = { offers, missing_server, native_voice };
+  if (Object.entries(found).every(([name, value]) => JSON.stringify(settings[name]) === JSON.stringify(value))) return;
+  Object.assign(settings, found);
+  drawSettings();
+}
+
 async function pickModel() {
   if (!(await invoke('pick_model'))) return;
   settings = await invoke('get_settings');
@@ -845,9 +936,7 @@ function showProblem(failure) {
   $('problem-title').textContent = t(local ? failure : failure === 'api_incomplete' ? 'model' : 'apiProblem');
   $('problem-help').textContent = t(local ? `${failure}_help` : failure);
   const [label, icon, run] = {
-    model_missing: ['pickModel', 'file', pickModel],
     model_failed: ['pickModel', 'file', pickModel],
-    server_missing: ['retry', 'again', () => { go('idle'); invoke('ready'); }],
   }[failure] ?? ['openSettings', 'settings', () => { go('settings'); openTab('model'); }];
   $('fix').textContent = t(label);
   $('fix').dataset.icon = icon;
@@ -860,11 +949,15 @@ function showProblem(failure) {
 const unlessBusy = (run) => (event) => view !== 'settings' && run(event.payload);
 
 await Promise.all([
-  listen('thinking', unlessBusy(() => go('think'))),
+  listen('thinking', unlessBusy((asleep) => { waking = asleep; go('think'); })),
   listen('nothing', unlessBusy(() => view === 'think' && go('idle'))),
   listen('problem', unlessBusy(showProblem)),
   listen('menu', () => (view === 'menu' ? back() : go('menu'))),
   listen('agents', findAgents),
+  listen('download', ({ payload: { name, done } }) => {
+    if (downloads[name]?.running) downloads[name].done = done;
+    drawOffers();
+  }),
   listen('near', (event) => { near = event.payload; draw(); settle(); rest(); }),
   listen('card', (event) => {
     if (view === 'read') hush();

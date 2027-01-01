@@ -148,6 +148,7 @@ cp tools/pre-push .git/hooks/
 | `src-tauri/src/translate.rs` | Talks to translation and speech services and checks their answers |
 | `src-tauri/src/speech.rs` | What Azure and Google Cloud speech need differently |
 | `src-tauri/src/local_model.rs` | Starts and stops local models |
+| `src-tauri/src/download.rs` | Downloads the recommended models |
 | `src-tauri/src/favorites.rs` | Stores saved sentences and words |
 | `src-tauri/src/main.rs` | Window, menu bar icon and settings |
 | `ui/` | The interface. Texts are in `strings.js`, reading aloud in `voice.js`, evening out how loud and how fast voices are in `sound.js`, splitting sentences into words in `words.js`, the choice of an online voice in `online-voices.js`. `providers.js` is generated |

@@ -77,7 +77,9 @@ If an online voice fails, your computer's voice steps in.
 
 ## Advanced: run the models yourself
 
-Most people don't need this. Nothing leaves your computer, but it takes about 3 GB of free memory and up to 5 GB of disk space. Let your agent do the work and paste this:
+Most people don't need this. Nothing leaves your computer, but it takes about 3 GB of free memory and up to 5 GB of disk space.
+
+Choose **On this computer** under Settings › Translation or Settings › Voice. It shows how to install llama.cpp and has a **Download** button for the recommended model. Or let your agent do the work and paste this:
 
 ```text
 Set up local models for SideLingo on this computer.

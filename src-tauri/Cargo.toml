@@ -13,10 +13,11 @@ rfd = { version = "0.18", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
-tokio = { version = "1", features = ["net", "io-util", "time", "sync"] }
+tokio = { version = "1", features = ["net", "io-util", "rt", "time", "sync"] }
 regex = "1"
 dirs = "6"
 getrandom = "0.3"
+sha2 = "0.11"
 base64 = "0.22"
 
 [target.'cfg(target_os = "macos")'.dependencies]

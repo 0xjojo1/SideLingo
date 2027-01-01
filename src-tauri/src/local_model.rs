@@ -6,12 +6,16 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-const KOKORO: &str = "Kokoro-82M/Kokoro-82M-F32.gguf";
-const ZONOS: &str = "ZONOS3-Mini/ZONOS3-Mini-Q8_0.gguf";
+pub const KOKORO: &str = "Kokoro-82M/Kokoro-82M-F32.gguf";
+pub const ZONOS: &str = "ZONOS3-Mini/ZONOS3-Mini-Q8_0.gguf";
+
+pub fn folder() -> PathBuf {
+    dirs::home_dir().unwrap_or_default().join("models")
+}
 
 /// The file in ~/models that reads this language aloud, and whether it has a native voice for it.
 pub fn voice_model(language: &str) -> Option<(PathBuf, bool)> {
-    let found = |file| dirs::home_dir().map(|home| home.join("models").join(file)).filter(|file| file.is_file());
+    let found = |file| Some(folder().join(file)).filter(|file| file.is_file());
     match language {
         "en" => found(KOKORO).or_else(|| found(ZONOS)).map(|file| (file, true)),
         "fr" | "de" | "es" | "it" | "pt" | "zh" | "ko" => found(ZONOS).map(|file| (file, true)),
@@ -36,6 +40,12 @@ pub struct LocalModel {
 
 /// A loaded model holds on to gigabytes of memory and never quite rests.
 const IDLE: Duration = Duration::from_secs(10 * 60);
+
+/// What to type to install llama.cpp, unless it is there.
+pub fn missing_server() -> Option<&'static str> {
+    let command = if cfg!(windows) { "winget install llama.cpp" } else { "brew install llama.cpp" };
+    find_server().is_none().then_some(command)
+}
 
 fn find_server() -> Option<PathBuf> {
     let name = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };

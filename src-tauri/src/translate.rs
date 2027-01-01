@@ -33,6 +33,10 @@ pub enum Failure {
     NoSound,
     KeyNotSaved,
     AgentFailed,
+    DownloadFailed,
+    /// The user stopped it.
+    Stopped,
+    NotSaved,
 }
 
 fn language(code: &str) -> &'static str {
