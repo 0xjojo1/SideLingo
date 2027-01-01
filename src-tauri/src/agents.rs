@@ -210,7 +210,8 @@ impl Computer {
             }
             "antigravity" => {
                 let hooks = self.home.join(agent.file);
-                hooks.is_file() && hooks.with_file_name("plugin.json").is_file()
+                // `agy` keeps its own list of plugins and writes no plugin.json at the root.
+                hooks.is_file() && (self.program("agy").is_some() || hooks.with_file_name("plugin.json").is_file())
             }
             "grok" => [agent.file, DESKTOP].iter().all(|file| self.read(file).contains(APP)),
             "dsh" => self
@@ -493,6 +494,10 @@ mod tests {
         assert_eq!(codex(&plugin.replace("true", "false")), State::Available);
         assert_eq!(codex(plugin), State::Trust);
         assert_eq!(codex(&format!("{plugin}{TRUSTED}")), State::Waiting);
+        let hooks = here.home.join(".gemini/config/plugins/sidelingo/hooks.json");
+        replace(&hooks, "{}").unwrap(); // `agy` writes no plugin.json next to it
+        assert_eq!(states(&here, &[])[2], ("antigravity", State::Waiting));
+        fs::remove_file(hooks).unwrap();
         assert_eq!(
             states(&here, &["claude"]),
             [
