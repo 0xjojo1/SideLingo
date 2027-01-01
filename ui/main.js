@@ -690,6 +690,7 @@ function drawAgent(agent) {
   const { id, name, state } = agent, open = guided === id;
   const button = (key, main, onclick) => {
     const node = element('button', main ? 'pill main' : 'pill', t(key));
+    node.dataset.icon = { connect: 'connect', connecting: 'connect', howTo: 'steps', fold: 'close', askForAgent: 'open' }[key];
     node.dataset.agent = id;
     node.setAttribute('aria-label', `${t(key)}: ${name}`);
     node.onclick = onclick;
@@ -842,12 +843,13 @@ function showProblem(failure) {
   const local = ['model_missing', 'server_missing', 'model_failed'].includes(failure);
   $('problem-title').textContent = t(local ? failure : failure === 'api_incomplete' ? 'model' : 'apiProblem');
   $('problem-help').textContent = t(local ? `${failure}_help` : failure);
-  const [label, run] = {
-    model_missing: ['pickModel', pickModel],
-    model_failed: ['pickModel', pickModel],
-    server_missing: ['retry', () => { go('idle'); invoke('ready'); }],
-  }[failure] ?? ['openSettings', () => { go('settings'); openTab('model'); }];
+  const [label, icon, run] = {
+    model_missing: ['pickModel', 'file', pickModel],
+    model_failed: ['pickModel', 'file', pickModel],
+    server_missing: ['retry', 'again', () => { go('idle'); invoke('ready'); }],
+  }[failure] ?? ['openSettings', 'settings', () => { go('settings'); openTab('model'); }];
   $('fix').textContent = t(label);
+  $('fix').dataset.icon = icon;
   $('fix').onclick = run;
   go('problem');
 }
