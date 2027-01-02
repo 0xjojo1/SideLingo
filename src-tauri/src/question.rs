@@ -19,6 +19,17 @@ macro_rules! re {
     };
 }
 re!(SLASH_COMMAND, r"^/[A-Za-z]");
+re!(LATIN, r"[\p{Latin}&&\p{L}]");
+re!(SIMPLIFIED, r"[这个为么请帮检两档错还删试开关说写码运账号发应动过让从现对吗该学体转换简读设处页显报问题]");
+re!(TRADITIONAL, r"[這個為麼請幫檢兩檔錯還刪試開關說寫碼運帳號發應動過讓從現對嗎該學體轉換簡讀設處頁顯報問題]");
+re!(
+    LOG,
+    r"(?x)^(?:
+        (?:Uncaught\s+(?:\(in\s+promise\)\s+)?)?[\w.]*(?:Error|Exception|Warning): | Traceback\s+\(most\s+recent\s+call\s+last\):
+        | (?:\[?\d{4}-\d\d-\d\d[T\x20]\d\d:\d\d:\d\d\S*\s+)? \[?(?:TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL)\b
+        | (?:error|warning)(?:\[E\d+\])?: | npm\s+ERR!
+    )"
+);
 re!(CODE_BLOCK, r"(?s)```.*?(```|$)");
 re!(OPEN_TAG, r"<([A-Za-z][A-Za-z0-9_-]*)[^<>]*>");
 re!(URL, r"https?://[^\s\p{Han}，。；）]+");
@@ -105,16 +116,24 @@ fn user_request(input: &str) -> &str {
     inner.map_or(input, |(request, _)| request)
 }
 
-/// Returns nothing when there is no safe or useful text left.
-pub fn clean(prompt: &str, native: &str) -> Option<String> {
-    let text = said(prompt, " ")?;
-    is_in(&text, native).then(|| text.chars().take(600).collect())
+#[derive(Debug, PartialEq)]
+pub enum Action {
+    Translate,
+    Correct,
 }
 
-/// The same for a message in the language the user learns. A long one is mostly pasted.
-pub fn to_correct(prompt: &str, native: &str, target: &str) -> Option<String> {
-    let text = said(prompt, " FILE ")?; // a gap would look like a mistake
-    (text.chars().count() <= 240 && is_learned(&text, native, target)).then_some(text)
+/// A declined or pasted correction must never go out as a translation.
+pub fn prepare(prompt: &str, native: &str, target: &str, correct: bool) -> Option<(String, Action)> {
+    let text = said(prompt, " ")?;
+    match classify(&text, native, target)? {
+        Action::Translate => Some((text.chars().take(600).collect(), Action::Translate)),
+        Action::Correct if correct => {
+            // A missing file name would look like a mistake.
+            let text = if prompt.contains(['/', '\\']) { said(prompt, " FILE ")? } else { text };
+            (text.chars().count() <= 240).then_some((text, Action::Correct))
+        }
+        Action::Correct => None,
+    }
 }
 
 /// The user's own words, with `path` in place of every file path. Nothing for a command or a possible secret.
@@ -133,7 +152,7 @@ fn said(prompt: &str, path: &str) -> Option<String> {
     }
     let text = QUOTED_PATH.replace_all(&text, path);
     let text = PATH.replace_all(&text, path).replace('`', "");
-    Some(SPACES.replace_all(text.trim(), " ").trim().to_string())
+    (!LOG.is_match(text.trim_start())).then(|| SPACES.replace_all(text.trim(), " ").trim().to_string())
 }
 
 /// Text the client or a paste wrapped in tags is not something the user said.
@@ -165,7 +184,7 @@ fn contains_secret(text: &str) -> bool {
         })
 }
 
-fn is_han(c: char) -> bool {
+pub fn is_han(c: char) -> bool {
     matches!(c, '\u{3400}'..='\u{9fff}')
 }
 
@@ -190,12 +209,10 @@ fn script(code: &str) -> Option<Script> {
 }
 
 /// Something in the script of this language and enough said. Shorter bits ("继续", "ok") repeat all day and teach nothing.
-/// shortcut: languages that share the Latin alphabet are not told apart, and people who write one of them get nothing
-/// for a message mixed with Chinese or Japanese. Use `is_learned` here too if that matters.
 fn is_in(text: &str, code: &str) -> bool {
     let kana = text.contains(is_kana);
     let Some((own, least)) = script(code) else {
-        return !kana && !text.contains(is_han) && text.chars().filter(|c| c.is_alphabetic()).count() >= 12;
+        return !kana && !text.contains(is_han) && LATIN.find_iter(text).take(12).count() == 12;
     };
     // Chinese and Japanese share characters, but only Japanese has kana.
     if matches!(code, "zh" | "zh-Hant" | "ja") && kana != (code == "ja") {
@@ -208,9 +225,11 @@ fn is_in(text: &str, code: &str) -> bool {
 }
 
 /// Words that are in most messages and tell the languages with Latin letters apart.
-/// shortcut: a message without any of them is taken to be in the user's own language, or in English.
 const COMMON: [(&str, &str); 7] = [
-    ("en", "the is are this that it to and of for with why what how can please not does my you from but when if"),
+    (
+        "en",
+        "the a is are this that it to and of for with why what how can please not does my you from but when if add fix",
+    ),
     (
         "fr",
         "le la les un une des du de et est pas pour dans que qui pourquoi ce cette avec sur je tu il ne c l d ça si",
@@ -229,22 +248,36 @@ fn common(text: &str, code: &str) -> usize {
     text.split(|c: char| !c.is_alphabetic()).filter(|word| list.split(' ').any(|each| each == *word)).count()
 }
 
-/// Written in the language the user learns and not in their own. The service looks again and has the last word.
-fn is_learned(text: &str, native: &str, target: &str) -> bool {
-    let own = script(native);
-    if own.is_some() && is_in(text, native) || !is_in(text, target) {
-        return false;
+/// Native and mixed questions get a translation. When the scripts overlap, the service can check our guess.
+fn classify(text: &str, native: &str, target: &str) -> Option<Action> {
+    use Action::{Correct, Translate};
+    let ours = is_in(text, native).then_some(Translate);
+    if !is_in(text, target) {
+        return ours;
     }
-    if let Some((learned, _)) = script(target) {
-        // "fix the 로그인 bug please" is not Korean yet.
-        let (theirs, others): (Vec<&str>, _) = text.split_whitespace().partition(|word| word.contains(learned));
-        return theirs.len() >= others.len();
+    if matches!((native, target), ("zh", "zh-Hant") | ("zh-Hant", "zh")) {
+        let own = if native == "zh" { &SIMPLIFIED } else { &TRADITIONAL };
+        return if own.is_match(text) { ours } else { Some(Correct) };
     }
-    if own.is_some_and(|(own, _)| text.contains(own)) {
-        return false;
+    match (script(native), script(target)) {
+        (None, None) => {
+            let (own, learned) = (common(text, native), common(text, target));
+            if native != "en" && target != "en" && common(text, "en") > own.max(learned) {
+                return None;
+            }
+            // A shared alphabet alone is not enough evidence to send a translation.
+            if learned >= own { Some(Correct) } else { ours }
+        }
+        (Some(_), _) if ours.is_some() => ours,
+        (_, Some((learned, _))) => {
+            // "fix the 로그인 bug please" is not Korean yet.
+            let (theirs, others): (Vec<&str>, _) = text.split_whitespace().partition(|word| word.contains(learned));
+            if theirs.len() >= others.len() { Some(Correct) } else { ours }
+        }
+        (Some((own, _)), None) => {
+            (!text.contains(own) && (target == "en" || common(text, target) > common(text, "en"))).then_some(Correct)
+        }
     }
-    let mut rivals = [native, "en"].into_iter().filter(|code| *code != target && script(code).is_none());
-    rivals.all(|rival| common(text, target) > common(text, rival))
 }
 
 /// Whether a note is in the user's own language, apart from the words it quotes.
@@ -254,14 +287,25 @@ pub fn is_note_in(note: &str, native: &str, target: &str) -> bool {
     match script(native) {
         Some((own, _)) if native == "ja" => count(own) > 2 && count(is_kana) > 0,
         Some((own, _)) => count(own) > 2 && count(own) > count(is_kana),
-        None => count(|c| c.is_ascii_alphabetic()) > 8 && common(&note, native) >= common(&note, target),
+        None => {
+            let own = common(&note, native);
+            LATIN.find_iter(&note).count() > 8
+                && own > common(&note, target)
+                && (native == "en" || own > common(&note, "en"))
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Action::{Correct, Translate};
     use serde_json::json;
+
+    fn clean(prompt: &str, native: &str) -> Option<String> {
+        let target = if native == "en" { "zh" } else { "en" };
+        prepare(prompt, native, target, false).map(|(text, _)| text)
+    }
 
     fn asked(hook: &str, event: Value) -> Option<Question> {
         Question::from_hook(format!("{hook}\n{event}").as_bytes())
@@ -386,10 +430,37 @@ mod tests {
     }
 
     #[test]
+    fn only_translates_native_or_mixed_questions_without_opt_in() {
+        let ask = |prompt: &str, correct| prepare(prompt, "fr", "en", correct);
+        let english = "Why this API so slow?";
+        assert_eq!(ask(english, false), None);
+        assert_eq!(ask(english, true), Some((english.into(), Correct)));
+        assert_eq!(prepare(english, "fr", "pt", true), None);
+        assert_eq!(ask("fix login bug pls", false), None);
+        assert_eq!(prepare("La aplicación falla", "fr", "es", false), None);
+        assert_eq!(prepare("Add a login button", "en", "pt", false), Some(("Add a login button".into(), Translate)));
+        assert_eq!(prepare("Create a login button", "en", "pt", true), Some(("Create a login button".into(), Correct)));
+        assert_eq!(ask(&"why is it slow? ".repeat(16), true), None);
+        assert_eq!(prepare("請幫我檢查這個兩個檔案", "zh", "zh-Hant", false), None);
+        for correct in [true, false] {
+            let french = "Pourquoi cette API est si lente ?";
+            assert_eq!(ask(french, correct), Some((french.into(), Translate)));
+            let mixed = "fix the login bug 谢谢";
+            assert_eq!(prepare(mixed, "zh", "en", correct), Some((mixed.into(), Translate)));
+        }
+    }
+
+    fn to_correct(prompt: &str, native: &str, target: &str) -> Option<String> {
+        prepare(prompt, native, target, true).and_then(|(text, action)| (action == Correct).then_some(text))
+    }
+
+    #[test]
     fn finds_what_is_written_in_the_language_to_learn() {
         for (prompt, native, target) in [
             ("Why this API so slow?", "zh", "en"),
             ("fix login bug pls", "zh", "en"),
+            ("請幫我檢查這個兩個檔案", "zh", "zh-Hant"),
+            ("请帮我检查这个两个文件", "zh-Hant", "zh"),
             ("このAPIは遅いだから、キャッシュを追加して", "zh", "ja"),
             ("このAPIは遅いだから、キャッシュを追加して", "en", "ja"),
             ("请帮我检查一下这个两个文件", "en", "zh"),
@@ -404,6 +475,7 @@ mod tests {
             ("为什么这个接口这么慢", "zh", "en"),
             ("为什么这个接口这么慢", "zh", "ja"),
             ("为什么这个接口这么慢", "zh", "zh-Hant"),
+            ("為什麼這個介面這麼慢", "zh-Hant", "zh"),
             ("fix the login bug 谢谢", "zh", "en"),
             ("이 버튼이 안 눌러요 谢谢", "zh", "ko"),
             ("fix the 로그인 bug please", "en", "ko"),
@@ -421,14 +493,33 @@ mod tests {
     }
 
     #[test]
+    fn skips_other_scripts_and_logs_but_keeps_questions_about_errors() {
+        for prompt in [
+            "Почему эта кнопка не работает?",
+            "이 버튼이 동작하지 않는 이유는?",
+            "لماذا لا يعمل هذا الزر؟",
+            "ทำไมปุ่มนี้ไม่ทำงาน",
+            "TypeError: Cannot read properties of undefined (reading 'name')",
+            "Traceback (most recent call last):\nValueError: invalid literal",
+            "2026-12-31T15:56:20Z ERROR failed to open the file",
+            "[WARN] Connection to the server failed",
+        ] {
+            assert_eq!(prepare(prompt, "zh", "en", true), None, "{prompt}");
+            assert_eq!(prepare(prompt, "en", "fr", false), None, "{prompt}");
+        }
+        assert!(to_correct("Pourquoi ça ne marche pas ?", "zh", "fr").is_some());
+        assert!(to_correct("Why do I get this TypeError?", "zh", "en").is_some());
+    }
+
+    #[test]
     fn tells_languages_with_latin_letters_apart() {
         for (target, _) in COMMON {
             for (native, _) in COMMON.iter().filter(|(native, _)| *native != target) {
                 for said in crate::translate::examples(target) {
-                    assert!(is_learned(said, native, target), "{native} {target}: {said}");
+                    assert_eq!(classify(said, native, target), Some(Correct), "{native} {target}: {said}");
                 }
                 for said in crate::translate::examples(native) {
-                    assert!(!is_learned(said, native, target), "{native} {target}: {said}");
+                    assert_eq!(classify(said, native, target), Some(Translate), "{native} {target}: {said}");
                 }
             }
         }
@@ -441,6 +532,11 @@ mod tests {
         assert!(!is_note_in("“prueba” es femenino, así que se usa “la”.", "zh", "es"));
         assert!(is_note_in("“option” is feminine, so use “une” and not “un”.", "en", "fr"));
         assert!(!is_note_in("“option” est féminin, il faut dire “une option”.", "en", "fr"));
+        for target in ["en", "ja"] {
+            assert!(!is_note_in("Missing auxiliary verb.", "fr", target));
+            assert!(is_note_in("Il manque un verbe.", "fr", target));
+        }
+        assert!(!is_note_in("This needs a verb.", "pt", "ja"));
         assert!(!is_note_in("", "zh", "en"));
     }
 

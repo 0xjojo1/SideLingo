@@ -13,7 +13,7 @@ mod translate;
 use agents::Computer;
 use favorites::{Favorite, Word};
 use local_model::{LocalModel, is_zonos, missing_server, voice_model};
-use question::Question;
+use question::{Action, Question};
 use serde_json::{Map, Value, json};
 use settings::Settings;
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -143,10 +143,9 @@ fn on_event(app: &AppHandle, event: Vec<u8>) {
         let _ = app.emit("agents", ());
     }
     let corrects = settings.correct && can_correct(&settings);
-    let foreign =
-        corrects.then(|| question::to_correct(&question.prompt, &settings.native, &settings.target)).flatten();
-    let is_foreign = foreign.is_some();
-    let Some(text) = foreign.or_else(|| question::clean(&question.prompt, &settings.native)) else { return };
+    let Some((text, action)) = question::prepare(&question.prompt, &settings.native, &settings.target, corrects) else {
+        return;
+    };
     if let Some(id) = question.id {
         let mut seen = state.seen.lock().unwrap();
         if seen.contains(&id) {
@@ -160,7 +159,7 @@ fn on_event(app: &AppHandle, event: Vec<u8>) {
     // Only the newest question matters. An older one still being translated is dropped.
     state.cancel_job();
     let handle = app.clone();
-    let job = spawn(async move { answer(&handle, &settings, &text, is_foreign).await });
+    let job = spawn(async move { answer(&handle, &settings, &text, action).await });
     *state.job.lock().unwrap() = Some(job);
 }
 
@@ -170,7 +169,7 @@ fn can_correct(settings: &Settings) -> bool {
 }
 
 /// Translates what the user said, or corrects it when they said it in the language they learn.
-async fn answer(app: &AppHandle, settings: &Settings, text: &str, is_foreign: bool) {
+async fn answer(app: &AppHandle, settings: &Settings, text: &str, action: Action) {
     let state = app.state::<App>();
     let started = Instant::now();
     // Somebody else holding the model means that it is just being loaded.
@@ -185,18 +184,22 @@ async fn answer(app: &AppHandle, settings: &Settings, text: &str, is_foreign: bo
             if asleep {
                 let _ = app.emit("thinking", false);
             }
-            if is_foreign {
-                check(&state.http, &endpoint, settings, text).await.map(|checked| match checked {
-                    Checked::Wrong { better, note } => {
-                        ("card", json!({"lines": [better], "note": note, "corrected": true}))
-                    }
-                    Checked::Fine => ("fine", Value::Null),
-                    Checked::Other => ("nothing", Value::Null),
-                })
-            } else {
-                let words = words_to_use(&endpoint, &settings.target);
-                let lines = translate(&state.http, &endpoint, settings, text, &words).await;
-                lines.map(|lines| ("card", json!({"lines": lines})))
+            let checked = match action {
+                Action::Correct => check(&state.http, &endpoint, settings, text).await,
+                Action::Translate => Ok(Checked::Native),
+            };
+            match checked {
+                Ok(Checked::Native) => {
+                    let words = words_to_use(&endpoint, &settings.target);
+                    let lines = translate(&state.http, &endpoint, settings, text, &words).await;
+                    lines.map(|lines| ("card", json!({"lines": lines})))
+                }
+                Ok(Checked::Wrong { better, note }) => {
+                    Ok(("card", json!({"lines": [better], "note": note, "corrected": true})))
+                }
+                Ok(Checked::Fine) => Ok(("fine", Value::Null)),
+                Ok(Checked::Other) => Ok(("nothing", Value::Null)),
+                Err(failure) => Err(failure),
             }
         }
         Err(failure) => Err(failure),
@@ -289,10 +292,10 @@ fn merge(before: &Settings, patch: serde_json::Map<String, Value>) -> serde_json
 }
 
 #[tauri::command]
-fn change_settings(app: AppHandle, state: State<App>, patch: serde_json::Map<String, Value>) -> Result<(), String> {
+fn change_settings(app: AppHandle, state: State<App>, patch: serde_json::Map<String, Value>) -> Result<(), Failure> {
     let before = state.settings();
-    let after = merge(&before, patch).map_err(|error| error.to_string())?;
-    after.save().map_err(|error| error.to_string())?;
+    let after = merge(&before, patch).map_err(|_| Failure::NotSaved)?;
+    after.save().map_err(|_| Failure::NotSaved)?;
     if after.paused {
         state.cancel_job();
     }

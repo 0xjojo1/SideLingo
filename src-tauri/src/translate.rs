@@ -1,6 +1,6 @@
 use crate::favorites::Word;
 use crate::local_model::is_zonos;
-use crate::question::is_note_in;
+use crate::question::{is_han, is_note_in};
 use crate::settings::Settings;
 use regex::Regex;
 use serde::Serialize;
@@ -166,6 +166,8 @@ pub enum Checked {
         note: String,
     },
     Fine,
+    /// A question to translate after all.
+    Native,
     /// In another language, or nothing a person says.
     Other,
 }
@@ -194,8 +196,8 @@ pub async fn check(
          \"better\" is the whole message with exactly those pieces replaced and every other word as it was.\n\
          \"note\" tells the learner in {native} what the biggest mistake was, in under 12 words. Write it in {native} \
          and not in {target}, and quote only the words it is about. It is empty if there is no mistake.\n\
-         \"verdict\" is \"other\" if the message is in another language than {target}, or is the output of a program and \
-         not something a person says. Otherwise it is \"wrong\" with a mistake and \"fine\" without.\n\
+         \"verdict\" is \"other\" for program output, logs or an unrelated language. For a request in {native}, even \
+         mixed with {target}, it is \"native\". For {target} it is \"wrong\" with a mistake and \"fine\" without.\n\
          For example, in English \"add dark mode asap thx\" has no mistake. In \"Where the config file?\" the mistake is \
          \"Where the → Where is the\", because a question needs its verb even when it is casual."
     );
@@ -414,18 +416,26 @@ fn address(base: &str, path: &str) -> Result<reqwest::Url, Failure> {
     if safe { Ok(url) } else { Err(Failure::InsecureUrl) }
 }
 
+static LIST_MARK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:[-*•]|\d+[.)])\s+").unwrap());
+
+fn valid_sentence(line: &str, target: &str) -> bool {
+    let has_han = line.contains(is_han);
+    !line.is_empty() && line.chars().count() <= 240 && (!has_han || matches!(target, "zh" | "zh-Hant" | "ja" | "ko"))
+}
+
 fn sentences(answer: &str, target: &str) -> Option<Vec<String>> {
-    static LIST_MARK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:[-*•]|\d+[.)])\s+").unwrap());
     let lines: Vec<String> = answer
         .lines()
-        .map(|line| LIST_MARK.replace(line, "").trim().trim_matches(['"', '“', '”']).to_string())
+        .map(|line| {
+            let line = LIST_MARK.replace(line, "");
+            let line = line.trim();
+            let inside = |left: char, right: char| line.strip_prefix(left)?.strip_suffix(right);
+            inside('"', '"').or_else(|| inside('“', '”')).unwrap_or(line).to_string()
+        })
         .filter(|line| !line.is_empty())
         .take(3)
         .collect();
-    let has_han = lines.iter().flat_map(|line| line.chars()).any(|c| matches!(c, '\u{3400}'..='\u{9fff}'));
-    let wrong_language = has_han && !matches!(target, "zh" | "zh-Hant" | "ja" | "ko");
-    let too_long = lines.iter().any(|line| line.chars().count() > 240);
-    (!lines.is_empty() && !wrong_language && !too_long).then_some(lines)
+    (!lines.is_empty() && lines.iter().all(|line| valid_sentence(line, target))).then_some(lines)
 }
 
 /// Reads the texts from an answer in JSON, whatever is written around it. One that is missing or over `most` is empty.
@@ -441,14 +451,22 @@ fn verdict(answer: &str, text: &str, settings: &Settings) -> Option<Checked> {
     static MARKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s\p{P}\p{S}]+").unwrap());
     let (field, short) = (fields(answer, 300)?, fields(answer, 120)?);
     let bare = |text: &str| MARKS.replace_all(text, "").to_lowercase();
-    let better = field("better");
     match field("verdict").as_str() {
+        "native" => Some(Checked::Native),
         "other" => Some(Checked::Other),
         "fine" => Some(Checked::Fine),
-        // Models also call a message wrong and then give it back as it was.
-        "wrong" if bare(&better) == bare(text) => Some(Checked::Fine),
         "wrong" => {
-            let better = sentences(&better, &settings.target)?.join(" ");
+            // A model may add a list number. Quotes inside the JSON string belong to the sentence.
+            let mut better = field("better");
+            if !LIST_MARK.is_match(text) {
+                better = LIST_MARK.replace(&better, "").into_owned();
+            }
+            if !valid_sentence(&better, &settings.target) {
+                return None;
+            }
+            if bare(&better) == bare(text) {
+                return Some(Checked::Fine);
+            }
             let note = Some(short("note")).filter(|note| is_note_in(note, &settings.native, &settings.target));
             Some(Checked::Wrong { better, note: note.unwrap_or_default() })
         }
@@ -529,10 +547,27 @@ mod tests {
         assert_eq!(wrong(better, "The verb is missing."), with(""));
         assert_eq!(wrong("why this API so slow", "没有错。"), Some(Checked::Fine));
         assert_eq!(read(json!({"verdict": "fine", "better": ""})), Some(Checked::Fine));
+        assert_eq!(read(json!({"verdict": "native"})), Some(Checked::Native));
         assert_eq!(read(json!({"verdict": "other"})), Some(Checked::Other));
         assert_eq!(wrong("", ""), None);
         assert_eq!(wrong("这个接口为什么这么慢？", "少了动词。"), None);
         assert_eq!(read(json!({"better": better})), None);
+    }
+
+    #[test]
+    fn checks_the_displayed_correction_and_keeps_literal_quotes() {
+        let read = |original, better: &str| {
+            let answer = json!({"verdict": "wrong", "better": better});
+            verdict(&answer.to_string(), original, &Settings::default())
+        };
+        let original = "Where is the config file?";
+        assert_eq!(read(original, "1. Where is the config file?"), Some(Checked::Fine));
+        let better = r#"The button needs to say "Close""#;
+        assert_eq!(sentences(better, "en").unwrap(), [better]);
+        assert_eq!(
+            read(r#"The button need to say "Close""#, better),
+            Some(Checked::Wrong { better: better.into(), note: String::new() })
+        );
     }
 
     #[test]

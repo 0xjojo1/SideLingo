@@ -160,6 +160,7 @@ eyes.onpointerdown = (down) => {
 // ---- The card ----
 
 function showCard(next) {
+  $('read').scrollTop = 0;
   card = { ...next, explained: {}, due: dueWords(favorites, next.lang).filter(({ word }) => next.lines.some((line) => findWord(line, word))) };
   [card.gone, card.added] = card.corrected ? changes(card.source, card.lines[0], card.lang) : [[], []];
   $('due').replaceChildren(...card.due.map(({ word, lang }) => {
@@ -172,12 +173,26 @@ function showCard(next) {
   drawSaved();
 }
 
+/** The same ranges mark a whole original or just the part inside a word button. */
+function marked(text, pieces, mark, offset = 0) {
+  const parts = [];
+  let end = 0;
+  for (const { at, size } of pieces) {
+    const start = at - offset;
+    if (start < 0 || start >= text.length) continue;
+    parts.push(text.slice(end, start), mark(text.slice(start, start + size)));
+    end = start + size;
+  }
+  return [...parts, text.slice(end)];
+}
+
 function drawLines() {
   $('lines').replaceChildren(...card.lines.map((line, i) => {
     const row = document.createElement(picking ? 'p' : 'button');
     row.lang = card.lang;
     row.dir = 'auto';
     if (!picking) {
+      row.ariaLabel = line;
       row.title = t('replayOne');
       row.onclick = () => read(i, false);
     }
@@ -185,10 +200,9 @@ function drawLines() {
     row.append(...words(line, card.lang).flatMap(({ at, text, size }) => {
       const span = document.createElement('span');
       span.classList.toggle('due', due.some(({ from, to }) => at >= from && at < to));
-      span.classList.toggle('fixed', card.added.some((each) => each.at >= at && each.at < at + size));
       span.dataset.at = at;
       const word = document.createElement(picking ? 'button' : 'b');
-      word.textContent = text.slice(0, size);
+      word.append(...marked(text.slice(0, size), card.added, (part) => element('span', 'fixed', part), at));
       if (picking) choosable(word, i, at, at + size);
       span.append(...(size ? [word] : []), text.slice(size));
       return [span, '\u200b']; // a line may end here, and nowhere else
@@ -299,6 +313,7 @@ let drag = null; // the word a press began on, and how far it has been dragged: 
 
 /** A press picks one word. Dragging over several, or a press with Shift, picks everything in between. */
 function choosable(word, line, at, end) {
+  word.ariaLabel = word.textContent;
   word.onclick = ({ shiftKey }) => {
     if (shiftKey && picked?.line === line) pick(line, Math.min(picked.from, at), Math.max(picked.to, end));
     else pick(line, at, end);
@@ -388,11 +403,11 @@ function drawKeepWord() {
 /** Shows the question, with the words lit that the picked one stands for. */
 function drawSource(said) {
   const { source, lang, corrected, gone } = card, from = find(source, said);
+  $('source').classList.toggle('corrected', Boolean(corrected));
   if (corrected) {
     const label = element('span', '', t('youWrote'));
     label.dataset.t = 'youWrote'; // follows the language of the app
-    let end = 0;
-    const wrote = element('bdi', '', ...gone.flatMap(({ at, size }) => [source.slice(end, at), element('s', '', source.slice(at, end = at + size))]), source.slice(end));
+    const wrote = element('bdi', '', ...marked(source, gone, (part) => element('s', '', part)));
     wrote.lang = lang;
     return $('source').replaceChildren(label, wrote);
   }
@@ -652,10 +667,16 @@ $('knew').onclick = ({ detail }) => answer(true, detail);
 // ---- Menu and settings ----
 
 async function change(patch) {
+  try {
+    await invoke('change_settings', { patch });
+  } catch (failure) {
+    $('settings-status').textContent = t(failure);
+    drawSettings();
+    return;
+  }
+  $('settings-status').textContent = '';
   Object.assign(settings, patch);
-  const saved = invoke('change_settings', { patch });
   if ('target' in patch || 'engine' in patch) {
-    await saved;
     settings = await invoke('get_settings'); // whether there is an AI voice or a correction depends on them
   }
   drawSettings();
@@ -751,8 +772,8 @@ async function drawVoices() {
   $('voice-status').classList.remove('waiting');
 }
 
-$('own-voice').onchange = () => {
-  change({ [voiceEngine === 'local' ? 'local_voice' : 'system_voice']: $('own-voice').value });
+$('own-voice').onchange = async () => {
+  await change({ [voiceEngine === 'local' ? 'local_voice' : 'system_voice']: $('own-voice').value });
   hush();
   $('try-voice').click();
 };
@@ -790,7 +811,7 @@ for (const node of all('[data-engine]')) {
 all('[data-switch]').forEach((node) => {
   node.onclick = () => {
     const name = { listening: 'paused' }[node.dataset.switch] ?? node.dataset.switch;
-    change({ [name]: !settings[name] });
+    return change({ [name]: !settings[name] });
   };
 });
 

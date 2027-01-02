@@ -47,6 +47,7 @@ section {
   @starting-style { opacity: 0; }
 }
 
+#read { overflow-y: auto; }
 #lines { display: flex; flex-direction: column; gap: 10px; }
 #lines > *, #sentence { padding: 0; text-align: start; font-size: 27px; font-weight: 500; line-height: 1.27; letter-spacing: -0.021em; text-wrap: balance; }
 #lines span, #sentence span { white-space: nowrap; transition: color 140ms linear; }
@@ -62,11 +63,10 @@ section {
 #lines .on + .on { border-radius: 0; }
 #lines .on + span button { border-radius: 0 6px 6px 0; box-shadow: 0 1px var(--ink), 0 -1px var(--ink); } /* as high as the pieces before it */
 /* What a correction changed. The box is lower than the line, so those of two lines do not touch. */
-#lines .fixed > * { padding: 0 4px; border-radius: 6px; line-height: 1.12; }
-#lines .fixed b, #lines .fixed [aria-pressed="false"] { background-color: var(--press); }
+#lines .fixed { display: inline-block; padding: 0 4px; border-radius: 6px; line-height: 1.12; }
+#lines b .fixed, #lines [aria-pressed="false"] .fixed { background-color: var(--press); }
 #source, #translation { margin-top: 13px; font-size: 14px; line-height: 20px; }
-#source { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-#source:has(s) { display: block; } /* every mistake is visible */
+#source:not(.corrected) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
 /* Saved words that are due for review and happen to be in the sentence. */
 #due { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 10px; font-size: 14px; line-height: 20px; }
