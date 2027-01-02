@@ -11,6 +11,7 @@
   <section id="read" aria-live="polite">
     <div id="lines"></div>
     <p id="source" class="soft"></p>
+    <p id="note"></p>
     <p id="due" hidden></p>
     <div id="word" hidden>
       <div id="meaning"></div>
@@ -83,6 +84,8 @@
       <label class="field"><span data-t="native"></span><select data-set="native"></select></label>
       <label class="field"><span data-t="target"></span><select data-set="target"></select></label>
       <div class="field"><span data-t="level"></span><div class="choice"><button data-set="level" data-value="easy" data-t="easy"></button><button data-set="level" data-value="natural" data-t="natural"></button></div></div>
+      <button class="field" role="switch" data-switch="correct" aria-describedby="correct-note"><span data-t="correct"></span><i></i></button>
+      <p id="correct-note" class="soft note"></p>
       <label class="field"><span data-t="ui"></span><select data-set="ui"></select></label>
       <div class="row"><button class="pill" data-icon="close" data-go="idle" data-t="fold"></button></div>
     </div>

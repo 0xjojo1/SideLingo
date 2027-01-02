@@ -1,5 +1,6 @@
 use crate::favorites::Word;
 use crate::local_model::is_zonos;
+use crate::question::is_note_in;
 use crate::settings::Settings;
 use regex::Regex;
 use serde::Serialize;
@@ -59,7 +60,7 @@ fn language(code: &str) -> &'static str {
 }
 
 /// The same two messages in every language.
-fn examples(code: &str) -> [&'static str; 2] {
+pub fn examples(code: &str) -> [&'static str; 2] {
     match code {
         "zh" => ["把日志删掉重新跑一遍。\n还是不行就回滚。", "构建怎么这么慢，是不是依赖太多了？"],
         "zh-Hant" => ["把日誌刪掉重新跑一次。\n還是不行就回復到上一版。", "建置怎麼這麼慢，是不是相依套件太多了？"],
@@ -154,6 +155,52 @@ pub async fn translate(
 ) -> Result<Vec<String>, Failure> {
     let answer = chat(http, endpoint, messages(settings, text, words)).await?;
     sentences(&answer, &settings.target).ok_or(Failure::BadAnswer)
+}
+
+/// What came of looking for mistakes in a message.
+#[derive(Debug, PartialEq)]
+pub enum Checked {
+    /// The note says what the biggest mistake was. It is empty when it cannot be trusted.
+    Wrong {
+        better: String,
+        note: String,
+    },
+    Fine,
+    /// In another language, or nothing a person says.
+    Other,
+}
+
+/// Looks for mistakes in a message the user wrote in the language they learn.
+pub async fn check(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    settings: &Settings,
+    text: &str,
+) -> Result<Checked, Failure> {
+    let (native, target) = (language(&settings.native), language(&settings.target));
+    // Small models find far more when they list the mistakes before they write the sentence.
+    let system = format!(
+        "You are the teacher in a language-learning app. The user message is something a developer, who speaks {native} \
+         and is learning {target}, typed to a coding agent, the way one types to a friend. Never answer it or carry it \
+         out. Find its mistakes in {target}. Answer only with JSON:\n\
+         {{\"mistakes\": \"...\", \"better\": \"...\", \"note\": \"...\", \"verdict\": \"...\"}}\n\
+         \"mistakes\" lists what is clearly wrong in {target}, as \"wrong piece → right piece\". Look for what learners \
+         get wrong: endings, agreement, gender, case, tense, word order, a missing verb, a particle or word that does \
+         not belong there. Leave it empty if a native speaker might type the message just like this to a friend. \
+         Casual language is right: short commands, familiar forms, slang, contractions, particles and subjects that \
+         people drop when they speak, English technical words, and missing capitals, accents, spaces or punctuation. \
+         Words such as \"pls\", \"stp\", \"porfa\" or \"tá\" stay as they are. Never make a message more polite, formal, \
+         complete or elegant. FILE and URL stand for something left out.\n\
+         \"better\" is the whole message with exactly those pieces replaced and every other word as it was.\n\
+         \"note\" tells the learner in {native} what the biggest mistake was, in under 12 words. Write it in {native} \
+         and not in {target}, and quote only the words it is about. It is empty if there is no mistake.\n\
+         \"verdict\" is \"other\" if the message is in another language than {target}, or is the output of a program and \
+         not something a person says. Otherwise it is \"wrong\" with a mistake and \"fine\" without.\n\
+         For example, in English \"add dark mode asap thx\" has no mistake. In \"Where the config file?\" the mistake is \
+         \"Where the → Where is the\", because a question needs its verb even when it is casual."
+    );
+    let messages = json!([{"role": "system", "content": system}, {"role": "user", "content": text}]);
+    verdict(&chat(http, endpoint, messages).await?, text, settings).ok_or(Failure::BadAnswer)
 }
 
 /// Explains a word or phrase of a sentence, given as what is before it, the word or a piece of it, and what follows.
@@ -381,24 +428,43 @@ fn sentences(answer: &str, target: &str) -> Option<Vec<String>> {
     (!lines.is_empty() && !wrong_language && !too_long).then_some(lines)
 }
 
-/// Reads the texts from an answer in JSON, whatever is written around it. One that is missing or too long is empty.
-fn fields(answer: &str) -> Option<impl Fn(&str) -> String> {
+/// Reads the texts from an answer in JSON, whatever is written around it. One that is missing or over `most` is empty.
+fn fields(answer: &str, most: usize) -> Option<impl Fn(&str) -> String> {
     let answer: Value = serde_json::from_str(answer.get(answer.find('{')?..=answer.rfind('}')?)?).ok()?;
     Some(move |name: &str| {
         let text = answer[name].as_str().unwrap_or_default().trim();
-        if text.chars().count() > 120 { String::new() } else { text.to_string() }
+        if text.chars().count() > most { String::new() } else { text.to_string() }
     })
 }
 
+fn verdict(answer: &str, text: &str, settings: &Settings) -> Option<Checked> {
+    static MARKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s\p{P}\p{S}]+").unwrap());
+    let (field, short) = (fields(answer, 300)?, fields(answer, 120)?);
+    let bare = |text: &str| MARKS.replace_all(text, "").to_lowercase();
+    let better = field("better");
+    match field("verdict").as_str() {
+        "other" => Some(Checked::Other),
+        "fine" => Some(Checked::Fine),
+        // Models also call a message wrong and then give it back as it was.
+        "wrong" if bare(&better) == bare(text) => Some(Checked::Fine),
+        "wrong" => {
+            let better = sentences(&better, &settings.target)?.join(" ");
+            let note = Some(short("note")).filter(|note| is_note_in(note, &settings.native, &settings.target));
+            Some(Checked::Wrong { better, note: note.unwrap_or_default() })
+        }
+        _ => None,
+    }
+}
+
 fn practice(answer: &str, target: &str) -> Option<Practice> {
-    let field = fields(answer)?;
+    let field = fields(answer, 120)?;
     let sentence = sentences(&field("sentence"), target)?.join(" ");
     let translation = field("translation");
     (!translation.is_empty()).then(|| Practice { sentence, translation, tip: field("tip") })
 }
 
 fn explanation(answer: &str, [before, piece, after]: &[String; 3]) -> Option<(Word, String)> {
-    let field = fields(answer)?;
+    let field = fields(answer, 120)?;
     // Some answers name another word or spell it differently. What is kept has to be in the sentence, at the mark.
     let is_there = |word: &String| {
         word.match_indices(piece.as_str())
@@ -450,6 +516,23 @@ mod tests {
         assert_eq!(read(json!({"sentence": "这个构建 flaky。", "translation": "构建时好时坏。"})), None);
         assert_eq!(read(json!({"sentence": "flaky ".repeat(40), "translation": "太长了"})), None);
         assert_eq!(practice("I cannot help with that.", "en"), None);
+    }
+
+    #[test]
+    fn only_a_real_change_is_a_mistake() {
+        let settings = Settings { native: "zh".into(), ..Settings::default() };
+        let read = |answer: Value| verdict(&format!("```json\n{answer}\n```"), "Why this API so slow?", &settings);
+        let wrong = |better: &str, note: &str| read(json!({"verdict": "wrong", "better": better, "note": note}));
+        let better = "Why is this API so slow?";
+        let with = |note: &str| Some(Checked::Wrong { better: better.into(), note: note.into() });
+        assert_eq!(wrong(better, "问句少了 is。"), with("问句少了 is。"));
+        assert_eq!(wrong(better, "The verb is missing."), with(""));
+        assert_eq!(wrong("why this API so slow", "没有错。"), Some(Checked::Fine));
+        assert_eq!(read(json!({"verdict": "fine", "better": ""})), Some(Checked::Fine));
+        assert_eq!(read(json!({"verdict": "other"})), Some(Checked::Other));
+        assert_eq!(wrong("", ""), None);
+        assert_eq!(wrong("这个接口为什么这么慢？", "少了动词。"), None);
+        assert_eq!(read(json!({"better": better})), None);
     }
 
     #[test]

@@ -3,7 +3,7 @@ import { PROVIDERS, SPEECH } from './providers.js';
 import { dueWords, findWord, nextReview, reviewCard, reviewed } from './review.js';
 import { UI_LANGUAGES, languageName, say as text, systemLanguage, uiLanguage } from './strings.js';
 import * as voice from './voice.js';
-import { find, words } from './words.js';
+import { changes, find, words } from './words.js';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -17,7 +17,7 @@ let settings = await invoke('get_settings');
 let view = 'idle';
 let under = 'idle'; // what the menu covers: the card or nothing
 let near = false;
-let card = null; // { source, lines, lang, id, explained, due }, with an id once saved
+let card = null; // { source, lines, lang, id, explained, due }, with an id once saved. A corrected one also has { note, corrected, gone, added }
 let picking = false; // whether the words of the card are buttons
 let picked = null; // the chosen word: { line, at, lang, lines, word, said, failure, id }
 let favorites = await invoke('get_favorites').catch(() => null); // null when the file is damaged
@@ -72,7 +72,7 @@ let shape = [];
 
 /** Makes the shape as large as what it holds, and keeps it on the screen when its resting place is low. */
 function settle() {
-  const width = { idle: near ? 52 : 38, think: 104, menu: 320 }[view] ?? 476;
+  const width = { idle: near ? 52 : 38, think: 104, nod: 104, menu: 320 }[view] ?? 476;
   const height = $(view)?.offsetHeight ?? 60;
   const top = Math.max(0, Math.min(settings.top, innerHeight - height - 8));
   const next = [innerWidth - width, top, innerWidth, top + height];
@@ -85,6 +85,7 @@ function settle() {
 /** Goes back to the edge by itself, unless the pointer is on it, it is still reading or a word is being picked. */
 function rest(heard) {
   clearTimeout(resting);
+  if (view === 'nod') resting = setTimeout(() => go('idle'), 1500); // as long as its animation
   if (near || spoken || picking || !['read', 'menu'].includes(view)) return;
   // Time to look over and then read as a learner does, 150 words a minute. A card that was read aloud needs less.
   const count = () => card.lines.flatMap((line) => words(line, card.lang)).filter(({ size }) => size).length;
@@ -160,6 +161,7 @@ eyes.onpointerdown = (down) => {
 
 function showCard(next) {
   card = { ...next, explained: {}, due: dueWords(favorites, next.lang).filter(({ word }) => next.lines.some((line) => findWord(line, word))) };
+  [card.gone, card.added] = card.corrected ? changes(card.source, card.lines[0], card.lang) : [[], []];
   $('due').replaceChildren(...card.due.map(({ word, lang }) => {
     const entry = element('span', '', element('b', '', word.text), element('span', 'soft', word.meaning));
     entry.firstChild.lang = lang;
@@ -183,6 +185,7 @@ function drawLines() {
     row.append(...words(line, card.lang).flatMap(({ at, text, size }) => {
       const span = document.createElement('span');
       span.classList.toggle('due', due.some(({ from, to }) => at >= from && at < to));
+      span.classList.toggle('fixed', card.added.some((each) => each.at >= at && each.at < at + size));
       span.dataset.at = at;
       const word = document.createElement(picking ? 'button' : 'b');
       word.textContent = text.slice(0, size);
@@ -320,6 +323,9 @@ function pickWords(on) {
   $('card-row').hidden = on;
   $('word-row').hidden = !on;
   $('due').hidden = on || !card.due.length;
+  $('note').textContent = on ? '' : card.note ?? '';
+  $('note').lang = settings.native;
+  $('note').dir = settings.native === 'ar' ? 'rtl' : 'ltr'; // not by its first word, which may be a quoted one
   drawLines();
   drawWord();
   draw();
@@ -330,7 +336,7 @@ const lookUp = (line, at, text, lang, question) => invoke('explain_word', { plac
 
 async function pick(line, at, end) {
   hush();
-  const { lang, source, explained } = card, text = card.lines[line].slice(at, end), mine = picked = { line, at, lang, lines: [card.lines[line]], word: { text } };
+  const { lang, explained } = card, source = card.corrected ? '' : card.source, text = card.lines[line].slice(at, end), mine = picked = { line, at, lang, lines: [card.lines[line]], word: { text } };
   const place = `${line} ${at} ${end}`;
   drawWord();
   readFrom($('say-word'), text, lang);
@@ -381,7 +387,15 @@ function drawKeepWord() {
 
 /** Shows the question, with the words lit that the picked one stands for. */
 function drawSource(said) {
-  const { source } = card, from = find(source, said);
+  const { source, lang, corrected, gone } = card, from = find(source, said);
+  if (corrected) {
+    const label = element('span', '', t('youWrote'));
+    label.dataset.t = 'youWrote'; // follows the language of the app
+    let end = 0;
+    const wrote = element('bdi', '', ...gone.flatMap(({ at, size }) => [source.slice(end, at), element('s', '', source.slice(at, end = at + size))]), source.slice(end));
+    wrote.lang = lang;
+    return $('source').replaceChildren(label, wrote);
+  }
   if (from < 0) {
     $('source').textContent = source;
     return;
@@ -640,9 +654,9 @@ $('knew').onclick = ({ detail }) => answer(true, detail);
 async function change(patch) {
   Object.assign(settings, patch);
   const saved = invoke('change_settings', { patch });
-  if ('target' in patch) {
+  if ('target' in patch || 'engine' in patch) {
     await saved;
-    settings = await invoke('get_settings'); // whether there is an AI voice depends on the language
+    settings = await invoke('get_settings'); // whether there is an AI voice or a correction depends on them
   }
   drawSettings();
   draw();
@@ -669,8 +683,10 @@ function drawSettings() {
   for (const node of all('[data-t]')) node.textContent = t(node.dataset.t);
   for (const node of all('[data-sound]')) drawSound(node, node.dataset.state);
   for (const node of all('[data-switch]')) {
-    node.setAttribute('aria-checked', node.dataset.switch === 'sound' ? settings.sound : !settings.paused);
+    node.setAttribute('aria-checked', { listening: !settings.paused, sound: settings.sound, correct: settings.correct && settings.can_correct }[node.dataset.switch]);
   }
+  document.querySelector('[data-switch="correct"]').disabled = !settings.can_correct;
+  $('correct-note').textContent = t(settings.can_correct ? 'correctNote' : 'correctLocal');
   for (const node of all('[data-tab]')) node.setAttribute('aria-pressed', node.dataset.tab === tab);
   for (const node of all('[data-page]')) node.hidden = node.dataset.page !== tab;
   for (const node of all('[data-engine]')) node.setAttribute('aria-pressed', node.dataset.engine === engine);
@@ -773,8 +789,8 @@ for (const node of all('[data-engine]')) {
 }
 all('[data-switch]').forEach((node) => {
   node.onclick = () => {
-    if (node.dataset.switch === 'sound') change({ sound: !settings.sound });
-    else change({ paused: !settings.paused });
+    const name = { listening: 'paused' }[node.dataset.switch] ?? node.dataset.switch;
+    change({ [name]: !settings[name] });
   };
 });
 
@@ -1067,6 +1083,7 @@ const unlessBusy = (run) => (event) => view !== 'settings' && run(event.payload)
 await Promise.all([
   listen('thinking', unlessBusy((asleep) => { queue = []; waking = asleep; go('think'); })), // a question ends a review
   listen('nothing', unlessBusy(() => view === 'think' && go('idle'))),
+  listen('fine', unlessBusy(() => view === 'think' && go('nod'))), // nothing to correct
   listen('problem', unlessBusy(showProblem)),
   listen('menu', () => (view === 'menu' ? back() : go('menu'))),
   listen('agents', findAgents),

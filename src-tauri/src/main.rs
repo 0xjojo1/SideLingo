@@ -25,7 +25,7 @@ use tauri::async_runtime::{JoinHandle, spawn};
 use tauri::ipc::Response;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-use translate::{Endpoint, Failure, Practice, look_up, on_this_computer, practise, speak, translate};
+use translate::{Checked, Endpoint, Failure, Practice, check, look_up, on_this_computer, practise, speak, translate};
 
 const WINDOW_WIDTH: f64 = 540.0;
 
@@ -142,7 +142,11 @@ fn on_event(app: &AppHandle, event: Vec<u8>) {
     if state.heard.lock().unwrap().insert(question.agent) {
         let _ = app.emit("agents", ());
     }
-    let Some(text) = question::clean(&question.prompt, &settings.native) else { return };
+    let corrects = settings.correct && can_correct(&settings);
+    let foreign =
+        corrects.then(|| question::to_correct(&question.prompt, &settings.native, &settings.target)).flatten();
+    let is_foreign = foreign.is_some();
+    let Some(text) = foreign.or_else(|| question::clean(&question.prompt, &settings.native)) else { return };
     if let Some(id) = question.id {
         let mut seen = state.seen.lock().unwrap();
         if seen.contains(&id) {
@@ -156,11 +160,17 @@ fn on_event(app: &AppHandle, event: Vec<u8>) {
     // Only the newest question matters. An older one still being translated is dropped.
     state.cancel_job();
     let handle = app.clone();
-    let job = spawn(async move { answer(&handle, &settings, &text).await });
+    let job = spawn(async move { answer(&handle, &settings, &text, is_foreign).await });
     *state.job.lock().unwrap() = Some(job);
 }
 
-async fn answer(app: &AppHandle, settings: &Settings, text: &str) {
+/// Small models miss simple mistakes and explain them wrongly, so this is only for online services.
+fn can_correct(settings: &Settings) -> bool {
+    settings.engine == "api" && !on_this_computer(&settings.api_url)
+}
+
+/// Translates what the user said, or corrects it when they said it in the language they learn.
+async fn answer(app: &AppHandle, settings: &Settings, text: &str, is_foreign: bool) {
     let state = app.state::<App>();
     let started = Instant::now();
     // Somebody else holding the model means that it is just being loaded.
@@ -175,15 +185,31 @@ async fn answer(app: &AppHandle, settings: &Settings, text: &str) {
             if asleep {
                 let _ = app.emit("thinking", false);
             }
-            translate(&state.http, &endpoint, settings, text, &words_to_use(&endpoint, &settings.target)).await
+            if is_foreign {
+                check(&state.http, &endpoint, settings, text).await.map(|checked| match checked {
+                    Checked::Wrong { better, note } => {
+                        ("card", json!({"lines": [better], "note": note, "corrected": true}))
+                    }
+                    Checked::Fine => ("fine", Value::Null),
+                    Checked::Other => ("nothing", Value::Null),
+                })
+            } else {
+                let words = words_to_use(&endpoint, &settings.target);
+                let lines = translate(&state.http, &endpoint, settings, text, &words).await;
+                lines.map(|lines| ("card", json!({"lines": lines})))
+            }
         }
         Err(failure) => Err(failure),
     };
     match result {
-        Ok(lines) => {
+        Ok((event, mut card)) => {
             state.complained.store(false, Ordering::Relaxed);
-            eprintln!("sentences ready after {} ms", started.elapsed().as_millis());
-            let _ = app.emit("card", json!({"source": text, "lines": lines, "lang": settings.target}));
+            eprintln!("{event} ready after {} ms", started.elapsed().as_millis());
+            if event == "card" {
+                card["source"] = text.into();
+                card["lang"] = settings.target.as_str().into();
+            }
+            let _ = app.emit(event, card);
         }
         Err(failure) => {
             eprintln!("no sentences: {failure:?}");
@@ -226,6 +252,7 @@ fn get_settings(state: State<App>) -> Value {
         "voice": download::voice(&now.target).filter(|_| voice.is_none()).map(offer),
     });
     settings["missing_server"] = missing_server().into();
+    settings["can_correct"] = can_correct(&now).into();
     // true for a native voice, false for borrowed ones, null for none
     settings["native_voice"] = voice.map(|(_, native)| native).into();
     settings
