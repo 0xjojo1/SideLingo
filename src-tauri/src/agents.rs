@@ -208,7 +208,11 @@ impl Computer {
             "codex" => {
                 toml_table(&self.read(agent.file), &format!("[plugins.\"{PLUGIN}\"]"), "enabled") == Some("true".into())
             }
-            "antigravity" => self.home.join(agent.file).is_file(),
+            "antigravity" => {
+                let hooks = self.home.join(agent.file);
+                // `agy` keeps its own list of plugins and writes no plugin.json at the root.
+                hooks.is_file() && (self.program("agy").is_some() || hooks.with_file_name("plugin.json").is_file())
+            }
             "grok" => [agent.file, DESKTOP].iter().all(|file| self.read(file).contains(APP)),
             "dsh" => self
                 .dsh_profiles()
@@ -263,10 +267,16 @@ impl Computer {
                 run("codex", "plugin add sidelingo@sidelingo")
             }
             "antigravity" if self.program("agy").is_some() => run("agy", "plugin install ./plugin"),
-            // The desktop app alone has no command to install with, but it reads the same folder.
-            "antigravity" => [".antigravity-plugin/plugin.json", "hooks.json"].iter().try_for_each(|name| {
-                let text = fs::read_to_string(self.package.join("plugin").join(name))?;
-                replace(&file.with_file_name(name), &text)
+            // The desktop app alone has no command to install with, and reads plugin.json at the plugin root.
+            "antigravity" => [
+                (".antigravity-plugin/plugin.json", "plugin.json"),
+                (".antigravity-plugin/plugin.json", ".antigravity-plugin/plugin.json"),
+                ("hooks.json", "hooks.json"),
+            ]
+            .iter()
+            .try_for_each(|(source, target)| {
+                let text = fs::read_to_string(self.package.join("plugin").join(source))?;
+                replace(&file.with_file_name(target), &text)
             }),
             "grok" => {
                 // The terminal and the desktop app read different files. When both are read, the question counts once.
@@ -484,6 +494,10 @@ mod tests {
         assert_eq!(codex(&plugin.replace("true", "false")), State::Available);
         assert_eq!(codex(plugin), State::Trust);
         assert_eq!(codex(&format!("{plugin}{TRUSTED}")), State::Waiting);
+        let hooks = here.home.join(".gemini/config/plugins/sidelingo/hooks.json");
+        replace(&hooks, "{}").unwrap(); // `agy` writes no plugin.json next to it
+        assert_eq!(states(&here, &[])[2], ("antigravity", State::Waiting));
+        fs::remove_file(hooks).unwrap();
         assert_eq!(
             states(&here, &["claude"]),
             [
@@ -558,13 +572,20 @@ mod tests {
         assert_eq!(states(&here, &[]), [("antigravity", State::Available)]);
         here.connect("antigravity").unwrap();
         assert_eq!(states(&here, &[]), [("antigravity", State::Waiting)]);
+        let manifest = include_str!("../../plugin/.antigravity-plugin/plugin.json");
         assert_eq!(here.read(&format!("{folder}/hooks.json")), include_str!("../../plugin/hooks.json"));
+        assert_eq!(here.read(&format!("{folder}/plugin.json")), manifest);
+        assert_eq!(here.read(&format!("{folder}/.antigravity-plugin/plugin.json")), manifest);
 
-        // An older copy is replaced.
+        // An older copy is replaced, and a missing root plugin.json is noticed and repaired.
         fs::write(here.home.join(folder).join("hooks.json"), "{}").unwrap();
+        fs::remove_file(here.home.join(folder).join("plugin.json")).unwrap();
+        assert_eq!(states(&here, &[]), [("antigravity", State::Available)]);
         here.connect("antigravity").unwrap();
+        assert_eq!(states(&here, &[]), [("antigravity", State::Waiting)]);
         assert_eq!(here.read(&format!("{folder}/hooks.json")), include_str!("../../plugin/hooks.json"));
-        assert!(here.home.join(folder).join(".antigravity-plugin/plugin.json").is_file());
+        assert_eq!(here.read(&format!("{folder}/plugin.json")), manifest);
+        assert_eq!(here.read(&format!("{folder}/.antigravity-plugin/plugin.json")), manifest);
     }
 
     #[test]
