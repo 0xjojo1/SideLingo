@@ -95,6 +95,7 @@ mark { margin: 0 3px; border-radius: 3px; background: var(--ink); color: var(--b
 #read .row, #review .row { margin-right: -64px; } /* the eyes are only beside the first line */
 .pill { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border-radius: 20px; background: var(--fill); font-size: 14px; white-space: nowrap; }
 .pill[data-icon], .pill[data-sound] { padding-left: 13px; }
+.pill:empty { justify-content: center; width: 40px; padding: 0; } /* only an icon */
 .pill:hover { background: var(--press); }
 .pill.main { background: var(--ink); color: var(--bg); font-weight: 500; box-shadow: var(--lift); }
 .pill.main[aria-pressed="true"] { background: var(--fill); color: var(--ink); box-shadow: none; }

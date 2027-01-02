@@ -28,7 +28,7 @@ const TEXT = {
   save: ['收藏', '收藏', 'Save', '保存', '저장'],
   saved: ['已收藏', '已收藏', 'Saved', '保存済み', '저장됨'],
   unsave: ['取消收藏', '取消收藏', 'Remove', '保存を取り消す', '저장 취소'],
-  noFavorites: ['还没有收藏。在卡片上点“收藏”，句子就会留在这里。', '還沒有收藏。在卡片上點「收藏」，句子就會留在這裡。', 'Nothing saved yet. Press Save on a card and its sentences stay here.', 'まだ何もありません。カードの「保存」を押すと、その文がここに残ります。', '아직 저장한 문장이 없습니다. 카드에서 ‘저장’을 누르면 여기에 남습니다.'],
+  noFavorites: ['还没有收藏。在卡片上点书签图标，句子就会留在这里。', '還沒有收藏。在卡片上點書籤圖示，句子就會留在這裡。', 'Nothing saved yet. Press the bookmark on a card and its sentences stay here.', 'まだ何もありません。カードのしおりのマークを押すと、その文がここに残ります。', '아직 저장한 문장이 없습니다. 카드에서 책갈피 아이콘을 누르면 여기에 남습니다.'],
   favoritesBroken: ['收藏文件 favorites.json 打不开。为了不丢数据，修好之前不会再写入。', '收藏檔案 favorites.json 打不開。為了不遺失資料，修好之前不會再寫入。', 'The file favorites.json cannot be read. Nothing is written to it until it is repaired, so nothing gets lost.', 'favorites.json を読み込めません。データを失わないよう、直るまで書き込みません。', 'favorites.json 파일을 읽을 수 없습니다. 데이터를 잃지 않도록 고칠 때까지 쓰지 않습니다.'],
   noWords: ['还没有单词。在卡片上点“选词”，再点一个词，就能收藏到这里。', '還沒有單字。在卡片上點「選字」，再點一個字，就能收藏到這裡。', 'No words yet. Press Words on a card, then a word, to save it here.', 'まだ単語がありません。カードの「単語」から単語を選ぶと、ここに保存できます。', '아직 단어가 없습니다. 카드에서 ‘단어’를 누르고 단어를 고르면 여기에 저장할 수 있습니다.'],
   pick: ['选词', '選字', 'Words', '単語', '단어'],

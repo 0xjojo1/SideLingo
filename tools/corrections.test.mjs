@@ -81,3 +81,18 @@ test('a correction marks only the added character inside a word, even when picki
     assert.deepEqual(word.children.filter((part) => part.className === 'fixed').map((part) => part.textContent), ['し']);
   }
 });
+
+test('the copy button takes every translated sentence and nothing else', () => {
+  let taken;
+  document.createElement = (tag) => Object.assign(new Element(tag), { select() { taken = this.value; }, remove() {} });
+  events.card({ payload: { source: 'Le bouton ne marche pas.', lang: 'en', lines: ['The button does nothing.', 'Find out why.'] } });
+  for (const [worked, icon, label] of [[false, 'copy', 'copy'], [true, 'done', 'copied']]) {
+    document.execCommand = () => worked;
+    get('copy').onclick();
+    assert.equal(taken, 'The button does nothing.\nFind out why.');
+    assert.equal(get('copy').dataset.icon, icon);
+    assert.equal(get('copy').title, say(label, 'en'));
+  }
+  events.card({ payload: { source: 'Encore', lang: 'en', lines: ['Again.'] } });
+  assert.equal(get('copy').dataset.icon, 'copy'); // a new sentence has not been copied yet
+});

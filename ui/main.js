@@ -170,6 +170,7 @@ function showCard(next) {
   }));
   $('last').disabled = false;
   pickWords(false);
+  drawCopy();
   drawSaved();
 }
 
@@ -211,9 +212,14 @@ function drawLines() {
   }));
 }
 
+function drawCopy(copied) {
+  $('copy').dataset.icon = copied ? 'done' : 'copy';
+  $('copy').title = $('copy').ariaLabel = t(copied ? 'copied' : 'copy');
+}
+
 function drawSaved() {
   const saved = isSaved(card);
-  $('save').textContent = t(saved ? 'saved' : 'save');
+  $('save').title = $('save').ariaLabel = t(saved ? 'unsave' : 'save');
   $('save').disabled = !favorites;
   $('save').setAttribute('aria-pressed', saved);
 }
@@ -300,6 +306,19 @@ $('replay').onclick = () => {
   if (!spoken) return read(0, true);
   hush();
   rest();
+};
+let copying;
+$('copy').onclick = () => {
+  // navigator.clipboard needs a window with the focus, which this one never takes from the user's work.
+  const area = element('textarea', '');
+  area.value = card.lines.join('\n');
+  area.style.position = 'fixed'; // selecting it must not scroll the page
+  document.body.append(area);
+  area.select();
+  drawCopy(document.execCommand('copy'));
+  area.remove();
+  clearTimeout(copying);
+  copying = setTimeout(drawCopy, 1500);
 };
 $('save').onclick = async () => {
   card.id ??= Date.now();
@@ -724,6 +743,7 @@ function drawSettings() {
   drawOffers();
   $('model-name').textContent = settings.model_path.split(/[/\\]/).at(-1);
   $('model-name').hidden = Boolean(settings.offers.translation);
+  drawCopy();
   drawSaved();
   drawAgents();
   if (view === 'settings') settle();
