@@ -81,7 +81,8 @@ impl Question {
             Value::Array(parts) => parts.iter().filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n"),
             _ => return None,
         };
-        Some(Self { agent, id: turn.map(|turn| format!("{session}/{turn}")), prompt })
+        // What is asked while the agent works belongs to the same turn, so the turn alone does not tell questions apart.
+        Some(Self { agent, id: turn.map(|turn| format!("{session}/{turn}/{}", hash(&prompt))), prompt })
     }
 
     /// Fires before every model call, so the turn is told apart by what was asked.
@@ -91,11 +92,15 @@ impl Question {
         if !(root.is_empty() || root == conversation) {
             return None;
         }
-        let mut hash = DefaultHasher::new();
-        input.hash(&mut hash);
-        let id = Some(format!("{conversation}/{}", hash.finish()));
+        let id = Some(format!("{conversation}/{}", hash(input)));
         Some(Self { agent: "antigravity", id, prompt: user_request(input).to_string() })
     }
+}
+
+fn hash(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Antigravity's own logs keep the typed words inside this tag, next to metadata.
@@ -200,7 +205,8 @@ mod tests {
             ("grok", "grok", desktop),
             ("copilot", "copilot", copilot),
         ] {
-            let expected = Some(Question { agent, id: Some("s/p".into()), prompt: "为什么这么慢".into() });
+            let id = Some(format!("s/p/{}", hash("为什么这么慢")));
+            let expected = Some(Question { agent, id, prompt: "为什么这么慢".into() });
             if hook.is_empty() {
                 assert_eq!(Question::from_hook(event.to_string().as_bytes()), expected, "from an older hook");
             }
@@ -213,6 +219,22 @@ mod tests {
         let parts = json!([{"type": "text", "text": "为什么"}, {"type": "image"}, {"type": "text", "text": "这么慢"}]);
         let kimi = asked("kimi", json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt": parts}));
         assert_eq!(kimi, Some(Question { agent: "kimi", id: None, prompt: "为什么\n这么慢".into() }));
+    }
+
+    #[test]
+    fn tells_apart_what_is_asked_in_one_turn() {
+        for turn in ["prompt_id", "turn_id"] {
+            let ask = |prompt: &str| {
+                asked(
+                    "",
+                    json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", turn: "p", "prompt": prompt}),
+                )
+                .unwrap()
+                .id
+            };
+            assert_ne!(ask("为什么这么慢"), ask("那先加个索引"), "{turn}");
+            assert_eq!(ask("为什么这么慢"), ask("为什么这么慢"), "{turn}");
+        }
     }
 
     #[test]
