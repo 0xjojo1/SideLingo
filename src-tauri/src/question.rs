@@ -110,8 +110,9 @@ pub fn clean(prompt: &str, native: &str) -> Option<String> {
     if SLASH_COMMAND.is_match(prompt) {
         return None;
     }
-    let text = CODE_BLOCK.replace_all(prompt, " ");
-    let text = without_tagged_blocks(&text);
+    // Before code blocks, as an unclosed one inside a paste would take the closing tag with it.
+    let text = without_tagged_blocks(prompt);
+    let text = CODE_BLOCK.replace_all(&text, " ");
     let text = URL.replace_all(&text, "URL");
     // After the parts that are never sent, whose ids look like keys. Before paths, which could cut a key in two.
     if contains_secret(&text) {
@@ -129,11 +130,12 @@ fn without_tagged_blocks(text: &str) -> String {
     let mut from = 0;
     while let Some(tag) = OPEN_TAG.captures_at(&out, from) {
         let open = tag.get(0).unwrap().range();
-        let close = format!("</{}>", &tag[1]);
-        match out[open.end..].find(&close) {
-            Some(at) => {
-                let end = open.end + at + close.len();
-                out.replace_range(open.start..end, " ");
+        // Claude Code repeats the id in the closing tag: `<pasted_content id="0b73">…</pasted_content id="0b73">`.
+        let closes = [format!("</{}", &tag[0][1..]), format!("</{}>", &tag[1])];
+        let rest = &out[open.end..];
+        match closes.iter().find_map(|close| Some(rest.find(close)? + close.len())) {
+            Some(len) => {
+                out.replace_range(open.start..open.end + len, " ");
                 from = open.start;
             }
             None => from = open.end,
@@ -248,6 +250,14 @@ mod tests {
         for (prompt, expected) in [
             ("看看这段代码哪里会泄漏\n```js\nleak()\n```\n我怀疑是定时器", "看看这段代码哪里会泄漏 我怀疑是定时器"),
             ("<system-reminder>内部提示不要翻译</system-reminder>帮我改一下按钮", "帮我改一下按钮"),
+            (
+                "<pasted_content id=\"0b73\">\n别人写的</pasted_content>还没完\n</pasted_content id=\"0b73\">\n这个怎么看",
+                "这个怎么看",
+            ),
+            (
+                "<pasted_content id=\"0b73\">\n别人的日志\n```\n没贴完\n</pasted_content id=\"0b73\">\n这个怎么看",
+                "这个怎么看",
+            ),
             ("把 Vec<String> 换成切片可以吗", "把 Vec<String> 换成切片可以吗"),
             ("看下 /Users/me/app/src/a.ts为什么报错", "看下 为什么报错"),
             (r"看下 C:\work\app\a.ts 为什么报错", "看下 为什么报错"),
