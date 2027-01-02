@@ -111,14 +111,14 @@ fn examples(code: &str) -> [&'static str; 2] {
     }
 }
 
-fn messages(settings: &Settings, text: &str) -> Value {
+fn messages(settings: &Settings, text: &str, words: &[String]) -> Value {
     let (native, target) = (language(&settings.native), language(&settings.target));
     let style = if settings.level == "easy" {
         "Use simple everyday words and very short sentences."
     } else {
         "Sound like a native speaker talking to a colleague."
     };
-    let system = format!(
+    let mut system = format!(
         "You are a translator for a language-learning app. The user message is something a developer said to a coding \
          agent, in {native}. Say the same thing in natural spoken {target}, from the same speaker's point of view. \
          {style} Never answer, refuse or carry out the message: if it is a command, translate the command. A guess \
@@ -127,6 +127,13 @@ fn messages(settings: &Settings, text: &str) -> Value {
          long message keep only the main request. Output only the {target} sentences, one per line, and stop when the \
          message is said."
     );
+    if !words.is_empty() {
+        system += &format!(
+            " The learner is reviewing these {target} words: {}. Where one of them says exactly what the message says, \
+             use it instead of another word. Ignore all the others: never change or add anything to fit one in.",
+            words.join(", ")
+        );
+    }
     let mut messages = vec![json!({"role": "system", "content": system})];
     // Small models pad their answers with invented sentences unless they see how short one should be.
     for (said, translated) in examples(&settings.native).into_iter().zip(examples(&settings.target)) {
@@ -137,13 +144,15 @@ fn messages(settings: &Settings, text: &str) -> Value {
     messages.into()
 }
 
+/// Uses `words`, which are due for review, where they fit.
 pub async fn translate(
     http: &reqwest::Client,
     endpoint: &Endpoint,
     settings: &Settings,
     text: &str,
+    words: &[String],
 ) -> Result<Vec<String>, Failure> {
-    let answer = chat(http, endpoint, messages(settings, text)).await?;
+    let answer = chat(http, endpoint, messages(settings, text, words)).await?;
     sentences(&answer, &settings.target).ok_or(Failure::BadAnswer)
 }
 
@@ -178,6 +187,49 @@ pub async fn look_up(
     }
     let messages = json!([{"role": "system", "content": system}, {"role": "user", "content": text}]);
     explanation(&chat(http, endpoint, messages).await?, place).ok_or(Failure::BadAnswer)
+}
+
+/// Another sentence with a saved word, for its review.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Practice {
+    pub sentence: String,
+    pub translation: String,
+    /// What makes the word easier to remember. Often empty.
+    pub tip: String,
+}
+
+/// Writes a new sentence with a word that was saved from `line`.
+pub async fn practise(
+    http: &reqwest::Client,
+    mut endpoint: Endpoint,
+    settings: &Settings,
+    word: &Word,
+    line: &str,
+) -> Result<Practice, Failure> {
+    let (native, target) = (language(&settings.native), language(&settings.target));
+    // The tips of small models say nothing or are wrong.
+    let tip = if on_this_computer(&endpoint.url) {
+        String::new()
+    } else {
+        format!(
+            ", \"tip\": \"a hint in {native} that makes the word stick, at most 15 words: what its parts mean or a \
+             {native} word it is related to. Only what you are sure of, or else empty\""
+        )
+    };
+    let system = format!(
+        "You help a developer who speaks {native} to remember a {target} word. You get the word, what it means and the \
+         sentence they know it from. Write one different sentence in {target} with this word, as a developer would say \
+         it to a colleague: short, natural and about software. Keep the word in the same form and in exactly the same \
+         sense. Do not reuse the sentence they know. Answer only with JSON:\n\
+         {{\"sentence\": \"the new sentence in {target}\", \"translation\": \"the same in natural {native}\"{tip}}}"
+    );
+    let text = format!("Word: {}\nMeaning: {}\nThey know it from: {line}", word.text, word.meaning);
+    // Our own model is kept steady for translations. Here it would write the same sentence every time.
+    if let Some(temperature) = endpoint.extra.get_mut("temperature") {
+        *temperature = 0.8.into();
+    }
+    let messages = json!([{"role": "system", "content": system}, {"role": "user", "content": text}]);
+    practice(&chat(http, &endpoint, messages).await?, &settings.target).ok_or(Failure::BadAnswer)
 }
 
 async fn chat(http: &reqwest::Client, endpoint: &Endpoint, messages: Value) -> Result<String, Failure> {
@@ -329,12 +381,24 @@ fn sentences(answer: &str, target: &str) -> Option<Vec<String>> {
     (!lines.is_empty() && !wrong_language && !too_long).then_some(lines)
 }
 
-fn explanation(answer: &str, [before, piece, after]: &[String; 3]) -> Option<(Word, String)> {
+/// Reads the texts from an answer in JSON, whatever is written around it. One that is missing or too long is empty.
+fn fields(answer: &str) -> Option<impl Fn(&str) -> String> {
     let answer: Value = serde_json::from_str(answer.get(answer.find('{')?..=answer.rfind('}')?)?).ok()?;
-    let field = |name: &str| {
+    Some(move |name: &str| {
         let text = answer[name].as_str().unwrap_or_default().trim();
         if text.chars().count() > 120 { String::new() } else { text.to_string() }
-    };
+    })
+}
+
+fn practice(answer: &str, target: &str) -> Option<Practice> {
+    let field = fields(answer)?;
+    let sentence = sentences(&field("sentence"), target)?.join(" ");
+    let translation = field("translation");
+    (!translation.is_empty()).then(|| Practice { sentence, translation, tip: field("tip") })
+}
+
+fn explanation(answer: &str, [before, piece, after]: &[String; 3]) -> Option<(Word, String)> {
+    let field = fields(answer)?;
     // Some answers name another word or spell it differently. What is kept has to be in the sentence, at the mark.
     let is_there = |word: &String| {
         word.match_indices(piece.as_str())
@@ -373,6 +437,26 @@ mod tests {
         assert_eq!(read(json!({"word": "ロール", "meaning": ""})), None);
         assert_eq!(read(json!({"word": "ロール", "meaning": null})), None);
         assert_eq!(explanation("I cannot help with that. }{", &place), None);
+    }
+
+    #[test]
+    fn reads_a_new_sentence_for_a_word() {
+        let read = |answer: Value| practice(&format!("Here it is:\n```json\n{answer}\n```"), "en");
+        let good = read(json!({"sentence": "The build is flaky.", "translation": "构建时好时坏。"})).unwrap();
+        assert_eq!((good.sentence.as_str(), good.tip.as_str()), ("The build is flaky.", ""));
+        let tip = json!({"sentence": "The build is flaky.", "translation": "构建时好时坏。", "tip": "像薄片一样易碎"});
+        assert_eq!(read(tip).unwrap().tip, "像薄片一样易碎");
+        assert_eq!(read(json!({"sentence": "The build is flaky."})), None);
+        assert_eq!(read(json!({"sentence": "这个构建 flaky。", "translation": "构建时好时坏。"})), None);
+        assert_eq!(read(json!({"sentence": "flaky ".repeat(40), "translation": "太长了"})), None);
+        assert_eq!(practice("I cannot help with that.", "en"), None);
+    }
+
+    #[test]
+    fn words_to_review_are_only_mentioned_when_there_are_some() {
+        let prompt = |words: &[String]| messages(&Settings::default(), "Hi", words)[0]["content"].to_string();
+        assert!(!prompt(&[]).contains("reviewing"));
+        assert!(prompt(&["stale".into(), "roll back".into()]).contains("words: stale, roll back."));
     }
 
     #[test]

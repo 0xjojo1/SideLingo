@@ -14,6 +14,7 @@ test('a word can be picked without its punctuation', () => {
 test('the words of the question are found, but not inside other words', () => {
   assert.equal(find('This is slow', 'is'), 5);
   assert.equal(find('This', 'is'), -1);
+  assert.equal(find('Roll it back', 'roll'), 0);
   assert.equal(find('把日志删掉重新跑一遍', '删掉'), 3);
   assert.equal(find('这个API接口很慢', '接口'), 5);
   assert.equal(find('这个API接口很慢', ''), -1);

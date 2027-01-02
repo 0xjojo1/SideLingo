@@ -20,12 +20,12 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::async_runtime::{JoinHandle, spawn};
 use tauri::ipc::Response;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-use translate::{Endpoint, Failure, look_up, on_this_computer, speak, translate};
+use translate::{Endpoint, Failure, Practice, look_up, on_this_computer, practise, speak, translate};
 
 const WINDOW_WIDTH: f64 = 540.0;
 
@@ -175,7 +175,7 @@ async fn answer(app: &AppHandle, settings: &Settings, text: &str) {
             if asleep {
                 let _ = app.emit("thinking", false);
             }
-            translate(&state.http, &endpoint, settings, text).await
+            translate(&state.http, &endpoint, settings, text, &words_to_use(&endpoint, &settings.target)).await
         }
         Err(failure) => Err(failure),
     };
@@ -190,6 +190,15 @@ async fn answer(app: &AppHandle, settings: &Settings, text: &str) {
             complain(app, failure);
         }
     }
+}
+
+/// The words due for review, for a service that can use them well. Small models bend the translation to fit them in.
+fn words_to_use(endpoint: &Endpoint, lang: &str) -> Vec<String> {
+    if on_this_computer(&endpoint.url) {
+        return Vec::new();
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    favorites::load().map(|list| favorites::due_words(&list, lang, now)).unwrap_or_default()
 }
 
 fn complain(app: &AppHandle, failure: Failure) {
@@ -283,10 +292,10 @@ async fn use_api(
     let mut endpoint = service(url, model, extra, new_key.clone())?;
     let sample = Settings { native: "zh".into(), ..state.settings() };
     let text = "这个按钮点了没反应，帮我看看";
-    let mut result = translate(&state.http, &endpoint, &sample, text).await;
+    let mut result = translate(&state.http, &endpoint, &sample, text, &[]).await;
     if result == Err(Failure::Refused) && !endpoint.extra.is_empty() {
         endpoint.extra.clear(); // the service may not know these settings any more
-        result = translate(&state.http, &endpoint, &sample, text).await;
+        result = translate(&state.http, &endpoint, &sample, text, &[]).await;
     }
     result?;
     if let Some(key) = new_key {
@@ -444,6 +453,13 @@ async fn explain_word(
 }
 
 #[tauri::command]
+async fn new_sentence(state: State<'_, App>, word: Word, line: String, lang: String) -> Result<Practice, Failure> {
+    let endpoint = state.endpoint().await?;
+    let settings = Settings { target: lang, ..state.settings() };
+    practise(&state.http, endpoint, &settings, &word, &line).await
+}
+
+#[tauri::command]
 fn get_favorites() -> Result<Vec<Favorite>, String> {
     favorites::load().map_err(|error| error.to_string())
 }
@@ -593,6 +609,7 @@ fn main() {
             connect_agent,
             open_agent_page,
             explain_word,
+            new_sentence,
             get_favorites,
             save_favorites,
             set_shape,

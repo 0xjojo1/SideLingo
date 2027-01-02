@@ -151,7 +151,7 @@ cp tools/pre-push .git/hooks/
 | `src-tauri/src/download.rs` | Downloads the recommended models |
 | `src-tauri/src/favorites.rs` | Stores saved sentences and words |
 | `src-tauri/src/main.rs` | Window, menu bar icon and settings |
-| `ui/` | The interface. Texts are in `strings.js`, reading aloud in `voice.js`, evening out how loud and how fast voices are in `sound.js`, splitting sentences into words in `words.js`, the choice of an online voice in `online-voices.js`. `providers.js` is generated |
+| `ui/` | The interface. Texts are in `strings.js`, reading aloud in `voice.js`, evening out how loud and how fast voices are in `sound.js`, splitting sentences into words in `words.js`, which saved words are due in `review.js`, the choice of an online voice in `online-voices.js`. `providers.js` is generated |
 | `plugin/` | The hooks for all three agents. Windows has its own `*.windows.json` |
 | `tools/smoke.mjs` | Checks the installed app on the build machines |
 

@@ -11,6 +11,7 @@
   <section id="read" aria-live="polite">
     <div id="lines"></div>
     <p id="source" class="soft"></p>
+    <p id="due" hidden></p>
     <div id="word" hidden>
       <div id="meaning"></div>
       <button id="say-word" class="icon" data-sound="tryVoice"></button>
@@ -46,7 +47,24 @@
     <div class="choice"><button data-list="sentences" data-t="sentences"></button><button data-list="words" data-t="words"></button></div>
     <p id="no-favorites" class="soft note"></p>
     <ul id="kept"></ul>
-    <div class="row"><button class="pill" data-icon="close" data-go="idle" data-t="fold"></button></div>
+    <div class="row"><button id="start-review" class="pill main" data-icon="review"></button><button class="pill" data-icon="close" data-go="idle" data-t="fold"></button><span id="next-review" class="soft"></span></div>
+  </section>
+
+  <section id="review" aria-live="polite">
+    <button id="sentence"></button>
+    <p id="translation" class="soft"></p>
+    <div id="review-word" hidden>
+      <div id="review-meaning"><div></div><p id="tip"></p></div>
+      <button id="say-review" class="icon" data-sound="tryVoice"></button>
+    </div>
+    <div class="row">
+      <button id="turn" class="pill main" data-icon="look" data-t="turn"></button>
+      <button id="hear" class="pill" data-sound="replay"></button>
+      <button id="forgot" class="pill" data-icon="again" data-t="forgot"></button>
+      <button id="knew" class="pill main" data-icon="done" data-t="knew"></button>
+      <button class="pill" data-icon="close" data-go="idle" data-t="fold"></button>
+      <span id="left" class="soft"></span>
+    </div>
   </section>
 
   <section id="settings">

@@ -119,6 +119,8 @@ under Settings > Translation and Settings > Voice.
 
 Don't know a word on the card? Press **Words**, then the word, or drag over several. You hear it and see what it means, and which part of your question it stands for. **Save** keeps it together with its sentence.
 
+Saved words come back. Right-click the eyes, open **Saved** › **Words** and press **Review**: each word is shown in a new sentence, and you say whether you remembered it. A word you remember waits 1 day, then 2, 4, 8 and so on. One you forgot comes again in the same round and starts over.
+
 ## Nothing showing up?
 
 1. Is SideLingo open, with **Take questions** turned on in the right-click menu? Is your agent connected under **Agents**?
@@ -132,9 +134,9 @@ You see the sentence but hear nothing? Your computer may have no voice for that 
 
 ## Your questions stay yours
 
-- **Where they go:** only to the translation service you choose, or nowhere with local models. Looking up a word asks that service once more. A speech service gets the sentence to read, never your question.
+- **Where they go:** only to the translation service you choose, or nowhere with local models. Looking up a word asks that service once more. A review sends it each word with its meaning and the sentence you saved it from, to get a new sentence. An online service also gets up to five words that are due for review along with each question, to use them where they fit. A speech service gets the sentence to read, never your question.
 - **What is removed first:** code blocks, file paths and pasted tags. A question that seems to hold a password or key is dropped. This works by rules, so it can't catch every secret.
-- **What is stored:** your settings, and the sentences and words you save. Never your questions, not even in a log. API keys are in the system keychain.
+- **What is stored:** your settings, and the sentences and words you save, with the dates of their next review. Never your questions, not even in a log. API keys are in the system keychain.
 - **What it can see:** your questions to the agent. Not its answers, and not your screen.
 
 ## More

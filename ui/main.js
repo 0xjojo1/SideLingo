@@ -1,5 +1,6 @@
 import { azureRegion, azureUrl, onlineVoice, serviceAt, voicesFor } from './online-voices.js';
 import { PROVIDERS, SPEECH } from './providers.js';
+import { dueWords, findWord, nextReview, reviewCard, reviewed } from './review.js';
 import { UI_LANGUAGES, languageName, say as text, systemLanguage, uiLanguage } from './strings.js';
 import * as voice from './voice.js';
 import { find, words } from './words.js';
@@ -16,7 +17,7 @@ let settings = await invoke('get_settings');
 let view = 'idle';
 let under = 'idle'; // what the menu covers: the card or nothing
 let near = false;
-let card = null; // { source, lines, lang, id, explained }, with an id once saved
+let card = null; // { source, lines, lang, id, explained, due }, with an id once saved
 let picking = false; // whether the words of the card are buttons
 let picked = null; // the chosen word: { line, at, lang, lines, word, said, failure, id }
 let favorites = await invoke('get_favorites').catch(() => null); // null when the file is damaged
@@ -40,11 +41,12 @@ const t = (key) => text(key, ui());
 // ---- The shape ----
 
 function go(next) {
-  if (['read', 'settings', 'favorites'].includes(view) && next !== view) hush();
+  if (['read', 'settings', 'favorites', 'review'].includes(view) && next !== view) hush();
+  if (!['think', 'review'].includes(next)) queue = [];
   if (picking && next !== 'read') pickWords(false);
   if ((view === 'settings') !== (next === 'settings')) invoke('accept_typing', { on: next === 'settings' });
   if (view === 'settings' && next !== 'settings' && settings.native_voice === false) invoke('ready'); // frees a speech model that was only being tried
-  if (!['menu', 'settings', 'favorites'].includes(next)) under = next === 'read' ? next : 'idle';
+  if (!['menu', 'settings', 'favorites', 'review'].includes(next)) under = next === 'read' ? next : 'idle';
   view = next;
   document.body.dataset.view = next;
   if (next === 'settings') openTab('language');
@@ -55,7 +57,7 @@ function go(next) {
   rest();
 }
 
-const goesBack = () => picking || ['menu', 'settings', 'favorites'].includes(view);
+const goesBack = () => picking || ['menu', 'settings', 'favorites', 'review'].includes(view);
 
 /** Goes back one level: from a word to its card, from a page to the menu, from the menu to what it covers. */
 function back() {
@@ -63,7 +65,7 @@ function back() {
     hush();
     pickWords(false);
     rest();
-  } else go({ settings: 'menu', favorites: 'menu', menu: under }[view] ?? 'idle');
+  } else go({ settings: 'menu', favorites: 'menu', review: 'favorites', menu: under }[view] ?? 'idle');
 }
 
 let shape = [];
@@ -95,7 +97,7 @@ function look(x, y, blink) {
 
 function gaze() {
   if (view === 'think') return [-4, -2];
-  if (view === 'settings') return [-4, 1.5];
+  if (['settings', 'review'].includes(view)) return [-4, 1.5];
   if (view === 'idle') return near ? [-3, 0] : [0, 0];
   if (!spoken) return [0, 0];
   const lines = $('lines').getBoundingClientRect(), word = spoken.getBoundingClientRect();
@@ -157,7 +159,12 @@ eyes.onpointerdown = (down) => {
 // ---- The card ----
 
 function showCard(next) {
-  card = { ...next, explained: {} };
+  card = { ...next, explained: {}, due: dueWords(favorites, next.lang).filter(({ word }) => next.lines.some((line) => findWord(line, word))) };
+  $('due').replaceChildren(...card.due.map(({ word, lang }) => {
+    const entry = element('span', '', element('b', '', word.text), element('span', 'soft', word.meaning));
+    entry.firstChild.lang = lang;
+    return entry;
+  }));
   $('last').disabled = false;
   pickWords(false);
   drawSaved();
@@ -172,8 +179,10 @@ function drawLines() {
       row.title = t('replayOne');
       row.onclick = () => read(i, false);
     }
+    const due = card.due.map(({ word }) => findWord(line, word)).filter(Boolean);
     row.append(...words(line, card.lang).flatMap(({ at, text, size }) => {
       const span = document.createElement('span');
+      span.classList.toggle('due', due.some(({ from, to }) => at >= from && at < to));
       span.dataset.at = at;
       const word = document.createElement(picking ? 'button' : 'b');
       word.textContent = text.slice(0, size);
@@ -310,6 +319,7 @@ function pickWords(on) {
   picked = null;
   $('card-row').hidden = on;
   $('word-row').hidden = !on;
+  $('due').hidden = on || !card.due.length;
   drawLines();
   drawWord();
   draw();
@@ -377,7 +387,7 @@ function drawSource(said) {
     return;
   }
   const mark = document.createElement('mark');
-  mark.textContent = said;
+  mark.textContent = source.slice(from, from + said.length);
   const start = (at) => $('source').replaceChildren((at ? '…' : '') + source.slice(at, from), mark, source.slice(from + said.length));
   start(0);
   // Only two lines of a long question are visible.
@@ -427,9 +437,12 @@ function keep(entry, on) {
   const save = async () => {
     const { id, lang, lines, word } = entry;
     const others = favorites.filter((each) => each.id !== id);
-    const list = on ? [...others, { id, lang, lines, word }].sort((a, b) => b.id - a.id) : others;
+    // A word picked again from its card does not know how its reviews went.
+    const review = entry.review ?? favorites.find((each) => each.id === id)?.review;
+    const list = on ? [...others, { id, lang, lines, word, review }].sort((a, b) => b.id - a.id) : others;
     await invoke('save_favorites', { list });
     favorites = list;
+    drawDue();
   };
   return saving = saving.then(save, save);
 }
@@ -474,6 +487,20 @@ function drawFavorites() {
     return row;
   }));
   lookUpAgain(unknown);
+  drawDue();
+}
+
+/** Offers a review when words are due, or else says when the next ones are. */
+function drawDue() {
+  const { length: count } = dueWords(favorites, settings.target), next = nextReview(favorites, settings.target);
+  $('start-review').hidden = kept !== 'words' || !count;
+  $('start-review').textContent = fill('startReview', { count });
+  $('next-review').textContent = kept === 'words' && !count && next ? sayWhen(next) : '';
+}
+
+function sayWhen({ days, count }) {
+  const when = new Intl.RelativeTimeFormat(ui(), { numeric: 'auto' }).format(days, 'day');
+  return fill('nextReview', { when, count });
 }
 
 function drawKeptWord(node, { word, lang, lines: [line] }, instead) {
@@ -518,6 +545,95 @@ for (const node of all('[data-list]')) {
     settle();
   };
 }
+
+// ---- Review ----
+
+const PATIENCE = 6000; // how long a new sentence may take before the saved one is shown instead
+let queue = []; // the words still to come, beginning with the one that is shown
+let shown = null; // { entry, turned } and what `reviewCard` says
+let forgotten = new Set(); // the words that come again in this round
+let written = new Map(); // the new sentences of this round, by id
+
+/** Has a new sentence written for a word. Nothing is sent while SideLingo is paused, and without one the saved sentence will do. */
+function write({ id, lang, lines: [line], word }) {
+  if (!written.has(id)) written.set(id, settings.paused ? undefined : invoke('new_sentence', { word, line, lang }).catch(() => {}));
+  return written.get(id);
+}
+
+$('start-review').onclick = ({ detail }) => {
+  queue = dueWords(favorites, settings.target);
+  forgotten = new Set();
+  written = new Map();
+  nextWord(!detail);
+};
+
+async function nextWord(byKeyboard) {
+  const [entry] = queue;
+  hush();
+  if (entry) {
+    const slow = setTimeout(() => { waking = false; go('think'); }, 150);
+    const fresh = await Promise.race([write(entry), new Promise((resolve) => setTimeout(resolve, PATIENCE))]);
+    clearTimeout(slow);
+    if (queue[0] !== entry) return; // closed while waiting
+    shown = { entry, ...reviewCard(entry, fresh) };
+    if (queue[1]) write(queue[1]);
+  } else shown = null;
+  drawReview();
+  go('review');
+  if (shown && settings.sound) $('hear').click();
+  if (byKeyboard) (shown ? $('turn') : $('review').querySelector('[data-go]')).focus();
+}
+
+function drawReview() {
+  const { entry, turned, line, from, to, translation, tip, known } = shown ?? {};
+  for (const id of ['turn', 'hear']) $(id).hidden = !entry || turned;
+  for (const id of ['forgot', 'knew', 'review-word']) $(id).hidden = !turned;
+  $('left').textContent = entry ? fill('left', { count: queue.length }) : '';
+  const next = !entry && nextReview(favorites, settings.target);
+  $('translation').textContent = turned ? translation ?? '' : next ? sayWhen(next) : '';
+  $('translation').hidden = !$('translation').textContent;
+  $('sentence').disabled = !entry;
+  $('sentence').title = entry ? t('replayOne') : '';
+  $('sentence').lang = entry?.lang ?? ui();
+  if (!entry) {
+    $('sentence').textContent = t('reviewDone');
+    return;
+  }
+  // A line may end between two words, but not before the punctuation that follows one.
+  const pieces = (text) => words(text, entry.lang).flatMap((each) => [element('span', '', each.text), '\u200b']);
+  const after = words(line.slice(to), entry.lang), end = after[0]?.size ? '' : after[0]?.text ?? '';
+  $('sentence').replaceChildren(...pieces(line.slice(0, from)), element('span', '', element('mark', '', line.slice(from, to)), end), '\u200b', ...pieces(line.slice(to + end.length)));
+  describe($('review-meaning').firstElementChild, entry.word, entry.lang);
+  // Without a tip, the sentence it was saved from helps too.
+  $('tip').textContent = forgotten.has(entry.id) ? tip || known || '' : '';
+  $('tip').lang = tip ? settings.native : entry.lang;
+}
+
+$('sentence').onclick = () => $('hear').click();
+$('hear').onclick = () => readFrom($('hear'), shown.line, shown.entry.lang);
+$('say-review').onclick = () => readFrom($('say-review'), shown.entry.word.text, shown.entry.lang);
+// A new button appears under the pointer, so a double click means only the first one.
+$('turn').onclick = ({ detail }) => {
+  if (detail > 1) return;
+  shown.turned = true;
+  drawReview();
+  settle();
+  if (!detail) $('knew').focus();
+};
+
+async function answer(knew, detail) {
+  if (detail > 1 || !shown.turned) return;
+  shown.turned = false; // it is answered once, however long saving takes
+  const entry = queue.shift();
+  entry.review = reviewed(entry.review, knew);
+  if (!knew) {
+    forgotten.add(entry.id);
+    queue.push(entry);
+  }
+  await keep(entry, true).finally(() => view === 'review' && nextWord(!detail)); // or else it was closed
+}
+$('forgot').onclick = ({ detail }) => answer(false, detail);
+$('knew').onclick = ({ detail }) => answer(true, detail);
 
 // ---- Menu and settings ----
 
@@ -949,7 +1065,7 @@ function showProblem(failure) {
 const unlessBusy = (run) => (event) => view !== 'settings' && run(event.payload);
 
 await Promise.all([
-  listen('thinking', unlessBusy((asleep) => { waking = asleep; go('think'); })),
+  listen('thinking', unlessBusy((asleep) => { queue = []; waking = asleep; go('think'); })), // a question ends a review
   listen('nothing', unlessBusy(() => view === 'think' && go('idle'))),
   listen('problem', unlessBusy(showProblem)),
   listen('menu', () => (view === 'menu' ? back() : go('menu'))),
