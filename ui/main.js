@@ -3,7 +3,7 @@ import { PROVIDERS, SPEECH } from './providers.js';
 import { dueWords, findWord, nextReview, reviewCard, reviewed } from './review.js';
 import { UI_LANGUAGES, languageName, say as text, systemLanguage, uiLanguage } from './strings.js';
 import * as voice from './voice.js';
-import { find, words } from './words.js';
+import { changes, find, words } from './words.js';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -17,7 +17,7 @@ let settings = await invoke('get_settings');
 let view = 'idle';
 let under = 'idle'; // what the menu covers: the card or nothing
 let near = false;
-let card = null; // { source, lines, lang, id, explained, due }, with an id once saved
+let card = null; // { source, lines, lang, id, explained, due }, with an id once saved. A corrected one also has { note, corrected, gone, added }
 let picking = false; // whether the words of the card are buttons
 let picked = null; // the chosen word: { line, at, lang, lines, word, said, failure, id }
 let favorites = await invoke('get_favorites').catch(() => null); // null when the file is damaged
@@ -72,7 +72,7 @@ let shape = [];
 
 /** Makes the shape as large as what it holds, and keeps it on the screen when its resting place is low. */
 function settle() {
-  const width = { idle: near ? 52 : 38, think: 104, menu: 320 }[view] ?? 476;
+  const width = { idle: near ? 52 : 38, think: 104, nod: 104, menu: 320 }[view] ?? 476;
   const height = $(view)?.offsetHeight ?? 60;
   const top = Math.max(0, Math.min(settings.top, innerHeight - height - 8));
   const next = [innerWidth - width, top, innerWidth, top + height];
@@ -85,6 +85,7 @@ function settle() {
 /** Goes back to the edge by itself, unless the pointer is on it, it is still reading or a word is being picked. */
 function rest(heard) {
   clearTimeout(resting);
+  if (view === 'nod') resting = setTimeout(() => go('idle'), 1500); // as long as its animation
   if (near || spoken || picking || !['read', 'menu'].includes(view)) return;
   // Time to look over and then read as a learner does, 150 words a minute. A card that was read aloud needs less.
   const count = () => card.lines.flatMap((line) => words(line, card.lang)).filter(({ size }) => size).length;
@@ -159,7 +160,9 @@ eyes.onpointerdown = (down) => {
 // ---- The card ----
 
 function showCard(next) {
+  $('read').scrollTop = 0;
   card = { ...next, explained: {}, due: dueWords(favorites, next.lang).filter(({ word }) => next.lines.some((line) => findWord(line, word))) };
+  [card.gone, card.added] = card.corrected ? changes(card.source, card.lines[0], card.lang) : [[], []];
   $('due').replaceChildren(...card.due.map(({ word, lang }) => {
     const entry = element('span', '', element('b', '', word.text), element('span', 'soft', word.meaning));
     entry.firstChild.lang = lang;
@@ -167,7 +170,21 @@ function showCard(next) {
   }));
   $('last').disabled = false;
   pickWords(false);
+  drawCopy();
   drawSaved();
+}
+
+/** The same ranges mark a whole original or just the part inside a word button. */
+function marked(text, pieces, mark, offset = 0) {
+  const parts = [];
+  let end = 0;
+  for (const { at, size } of pieces) {
+    const start = at - offset;
+    if (start < 0 || start >= text.length) continue;
+    parts.push(text.slice(end, start), mark(text.slice(start, start + size)));
+    end = start + size;
+  }
+  return [...parts, text.slice(end)];
 }
 
 function drawLines() {
@@ -176,6 +193,7 @@ function drawLines() {
     row.lang = card.lang;
     row.dir = 'auto';
     if (!picking) {
+      row.ariaLabel = line;
       row.title = t('replayOne');
       row.onclick = () => read(i, false);
     }
@@ -185,7 +203,7 @@ function drawLines() {
       span.classList.toggle('due', due.some(({ from, to }) => at >= from && at < to));
       span.dataset.at = at;
       const word = document.createElement(picking ? 'button' : 'b');
-      word.textContent = text.slice(0, size);
+      word.append(...marked(text.slice(0, size), card.added, (part) => element('span', 'fixed', part), at));
       if (picking) choosable(word, i, at, at + size);
       span.append(...(size ? [word] : []), text.slice(size));
       return [span, '\u200b']; // a line may end here, and nowhere else
@@ -194,9 +212,14 @@ function drawLines() {
   }));
 }
 
+function drawCopy(copied) {
+  $('copy').dataset.icon = copied ? 'done' : 'copy';
+  $('copy').title = $('copy').ariaLabel = t(copied ? 'copied' : 'copy');
+}
+
 function drawSaved() {
   const saved = isSaved(card);
-  $('save').textContent = t(saved ? 'saved' : 'save');
+  $('save').title = $('save').ariaLabel = t(saved ? 'unsave' : 'save');
   $('save').disabled = !favorites;
   $('save').setAttribute('aria-pressed', saved);
 }
@@ -284,6 +307,19 @@ $('replay').onclick = () => {
   hush();
   rest();
 };
+let copying;
+$('copy').onclick = () => {
+  // navigator.clipboard needs a window with the focus, which this one never takes from the user's work.
+  const area = element('textarea', '');
+  area.value = card.lines.join('\n');
+  area.style.position = 'fixed'; // selecting it must not scroll the page
+  document.body.append(area);
+  area.select();
+  drawCopy(document.execCommand('copy'));
+  area.remove();
+  clearTimeout(copying);
+  copying = setTimeout(drawCopy, 1500);
+};
 $('save').onclick = async () => {
   card.id ??= Date.now();
   await keep(card, !isSaved(card));
@@ -296,6 +332,7 @@ let drag = null; // the word a press began on, and how far it has been dragged: 
 
 /** A press picks one word. Dragging over several, or a press with Shift, picks everything in between. */
 function choosable(word, line, at, end) {
+  word.ariaLabel = word.textContent;
   word.onclick = ({ shiftKey }) => {
     if (shiftKey && picked?.line === line) pick(line, Math.min(picked.from, at), Math.max(picked.to, end));
     else pick(line, at, end);
@@ -320,6 +357,9 @@ function pickWords(on) {
   $('card-row').hidden = on;
   $('word-row').hidden = !on;
   $('due').hidden = on || !card.due.length;
+  $('note').textContent = on ? '' : card.note ?? '';
+  $('note').lang = settings.native;
+  $('note').dir = settings.native === 'ar' ? 'rtl' : 'ltr'; // not by its first word, which may be a quoted one
   drawLines();
   drawWord();
   draw();
@@ -330,7 +370,7 @@ const lookUp = (line, at, text, lang, question) => invoke('explain_word', { plac
 
 async function pick(line, at, end) {
   hush();
-  const { lang, source, explained } = card, text = card.lines[line].slice(at, end), mine = picked = { line, at, lang, lines: [card.lines[line]], word: { text } };
+  const { lang, explained } = card, source = card.corrected ? '' : card.source, text = card.lines[line].slice(at, end), mine = picked = { line, at, lang, lines: [card.lines[line]], word: { text } };
   const place = `${line} ${at} ${end}`;
   drawWord();
   readFrom($('say-word'), text, lang);
@@ -381,7 +421,15 @@ function drawKeepWord() {
 
 /** Shows the question, with the words lit that the picked one stands for. */
 function drawSource(said) {
-  const { source } = card, from = find(source, said);
+  const { source, lang, corrected, gone } = card, from = find(source, said);
+  $('source').classList.toggle('corrected', Boolean(corrected));
+  if (corrected) {
+    const label = element('span', '', t('youWrote'));
+    label.dataset.t = 'youWrote'; // follows the language of the app
+    const wrote = element('bdi', '', ...marked(source, gone, (part) => element('s', '', part)));
+    wrote.lang = lang;
+    return $('source').replaceChildren(label, wrote);
+  }
   if (from < 0) {
     $('source').textContent = source;
     return;
@@ -638,11 +686,17 @@ $('knew').onclick = ({ detail }) => answer(true, detail);
 // ---- Menu and settings ----
 
 async function change(patch) {
+  try {
+    await invoke('change_settings', { patch });
+  } catch (failure) {
+    $('settings-status').textContent = t(failure);
+    drawSettings();
+    return;
+  }
+  $('settings-status').textContent = '';
   Object.assign(settings, patch);
-  const saved = invoke('change_settings', { patch });
-  if ('target' in patch) {
-    await saved;
-    settings = await invoke('get_settings'); // whether there is an AI voice depends on the language
+  if ('target' in patch || 'engine' in patch) {
+    settings = await invoke('get_settings'); // whether there is an AI voice or a correction depends on them
   }
   drawSettings();
   draw();
@@ -669,8 +723,10 @@ function drawSettings() {
   for (const node of all('[data-t]')) node.textContent = t(node.dataset.t);
   for (const node of all('[data-sound]')) drawSound(node, node.dataset.state);
   for (const node of all('[data-switch]')) {
-    node.setAttribute('aria-checked', node.dataset.switch === 'sound' ? settings.sound : !settings.paused);
+    node.setAttribute('aria-checked', { listening: !settings.paused, sound: settings.sound, correct: settings.correct && settings.can_correct }[node.dataset.switch]);
   }
+  document.querySelector('[data-switch="correct"]').disabled = !settings.can_correct;
+  $('correct-note').textContent = t(settings.can_correct ? 'correctNote' : 'correctLocal');
   for (const node of all('[data-tab]')) node.setAttribute('aria-pressed', node.dataset.tab === tab);
   for (const node of all('[data-page]')) node.hidden = node.dataset.page !== tab;
   for (const node of all('[data-engine]')) node.setAttribute('aria-pressed', node.dataset.engine === engine);
@@ -687,6 +743,7 @@ function drawSettings() {
   drawOffers();
   $('model-name').textContent = settings.model_path.split(/[/\\]/).at(-1);
   $('model-name').hidden = Boolean(settings.offers.translation);
+  drawCopy();
   drawSaved();
   drawAgents();
   if (view === 'settings') settle();
@@ -735,8 +792,8 @@ async function drawVoices() {
   $('voice-status').classList.remove('waiting');
 }
 
-$('own-voice').onchange = () => {
-  change({ [voiceEngine === 'local' ? 'local_voice' : 'system_voice']: $('own-voice').value });
+$('own-voice').onchange = async () => {
+  await change({ [voiceEngine === 'local' ? 'local_voice' : 'system_voice']: $('own-voice').value });
   hush();
   $('try-voice').click();
 };
@@ -773,8 +830,8 @@ for (const node of all('[data-engine]')) {
 }
 all('[data-switch]').forEach((node) => {
   node.onclick = () => {
-    if (node.dataset.switch === 'sound') change({ sound: !settings.sound });
-    else change({ paused: !settings.paused });
+    const name = { listening: 'paused' }[node.dataset.switch] ?? node.dataset.switch;
+    return change({ [name]: !settings[name] });
   };
 });
 
@@ -1067,6 +1124,7 @@ const unlessBusy = (run) => (event) => view !== 'settings' && run(event.payload)
 await Promise.all([
   listen('thinking', unlessBusy((asleep) => { queue = []; waking = asleep; go('think'); })), // a question ends a review
   listen('nothing', unlessBusy(() => view === 'think' && go('idle'))),
+  listen('fine', unlessBusy(() => view === 'think' && go('nod'))), // nothing to correct
   listen('problem', unlessBusy(showProblem)),
   listen('menu', () => (view === 'menu' ? back() : go('menu'))),
   listen('agents', findAgents),

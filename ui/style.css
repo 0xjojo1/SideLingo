@@ -35,7 +35,7 @@ h1, p { margin: 0; }
 }
 #side.dragging { transition: none; }
 [data-view="idle"] #side { border-radius: 20px 0 0 20px; }
-[data-view="think"] #side { border-radius: 28px 0 0 28px; }
+[data-view="think"] #side, [data-view="nod"] #side { border-radius: 28px 0 0 28px; }
 
 /* The old page fades while the new one comes in. Systems that cannot animate `display` swap them at once. */
 section {
@@ -47,6 +47,7 @@ section {
   @starting-style { opacity: 0; }
 }
 
+#read { overflow-y: auto; }
 #lines { display: flex; flex-direction: column; gap: 10px; }
 #lines > *, #sentence { padding: 0; text-align: start; font-size: 27px; font-weight: 500; line-height: 1.27; letter-spacing: -0.021em; text-wrap: balance; }
 #lines span, #sentence span { white-space: nowrap; transition: color 140ms linear; }
@@ -61,8 +62,11 @@ section {
 #lines .on button { background: none; }
 #lines .on + .on { border-radius: 0; }
 #lines .on + span button { border-radius: 0 6px 6px 0; box-shadow: 0 1px var(--ink), 0 -1px var(--ink); } /* as high as the pieces before it */
+/* What a correction changed. The box is lower than the line, so those of two lines do not touch. */
+#lines .fixed { display: inline-block; padding: 0 4px; border-radius: 6px; line-height: 1.12; }
+#lines b .fixed, #lines [aria-pressed="false"] .fixed { background-color: var(--press); }
 #source, #translation { margin-top: 13px; font-size: 14px; line-height: 20px; }
-#source { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#source:not(.corrected) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
 /* Saved words that are due for review and happen to be in the sentence. */
 #due { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 10px; font-size: 14px; line-height: 20px; }
@@ -74,8 +78,8 @@ mark { margin: 0 3px; border-radius: 3px; background: var(--ink); color: var(--b
 
 #sentence { display: block; }
 #sentence mark { margin: 0 2px; border-radius: 4px; white-space: normal; word-break: keep-all; }
-#tip { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; line-height: 21px; }
-#tip:empty { display: none; }
+#tip, #note { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; line-height: 21px; }
+#tip:empty, #note:empty { display: none; }
 
 #word, #review-word { display: flex; align-items: flex-start; gap: 10px; margin: 16px -64px 0 0; padding: 8px 8px 12px 16px; border-radius: 18px; background: var(--fill); }
 #meaning, #review-meaning { flex: 1; min-width: 0; padding-top: 6px; }
@@ -91,6 +95,7 @@ mark { margin: 0 3px; border-radius: 3px; background: var(--ink); color: var(--b
 #read .row, #review .row { margin-right: -64px; } /* the eyes are only beside the first line */
 .pill { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border-radius: 20px; background: var(--fill); font-size: 14px; white-space: nowrap; }
 .pill[data-icon], .pill[data-sound] { padding-left: 13px; }
+.pill:empty { justify-content: center; width: 40px; padding: 0; } /* only an icon */
 .pill:hover { background: var(--press); }
 .pill.main { background: var(--ink); color: var(--bg); font-weight: 500; box-shadow: var(--lift); }
 .pill.main[aria-pressed="true"] { background: var(--fill); color: var(--ink); box-shadow: none; }
@@ -127,10 +132,10 @@ hr { height: 1px; margin: 6px 12px; border: 0; background: var(--line); }
 .item { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; border-radius: 12px; }
 .item:hover { background: var(--fill); }
 .item i, #agent-count { margin-left: auto; }
-.item i { width: 42px; height: 26px; padding: 3px; border-radius: 13px; background: var(--press); transition: background 160ms; }
-.item i::before { content: ""; display: block; width: 20px; height: 20px; border-radius: 10px; background: var(--knob); box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); transition: transform 200ms cubic-bezier(0.2, 0.9, 0.2, 1); }
-.item[aria-checked="true"] i { background: var(--ink); }
-.item[aria-checked="true"] i::before { background: var(--bg); transform: translateX(16px); }
+[role="switch"] i { flex: none; width: 42px; height: 26px; padding: 3px; border-radius: 13px; background: var(--press); transition: background 160ms; }
+[role="switch"] i::before { content: ""; display: block; width: 20px; height: 20px; border-radius: 10px; background: var(--knob); box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); transition: transform 200ms cubic-bezier(0.2, 0.9, 0.2, 1); }
+[aria-checked="true"] i { background: var(--ink); }
+[aria-checked="true"] i::before { background: var(--bg); transform: translateX(16px); }
 
 #settings { padding: 24px 28px 22px; overflow-y: auto; }
 .title { display: flex; align-items: center; gap: 2px; margin: -5px 72px 0 -12px; }
@@ -146,6 +151,10 @@ hr { height: 1px; margin: 6px 12px; border: 0; background: var(--line); }
 .choice [aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: 0 0 0 0.5px var(--line), 0 1px 3px rgb(0 0 0 / 0.16); }
 .field { display: flex; align-items: center; min-height: 52px; }
 .field > span { flex: 1; }
+button.field { width: 100%; padding: 0; text-align: start; }
+button.field + .note { margin: 0 64px 8px 0; }
+[role="switch"]:disabled { cursor: default; }
+[role="switch"]:disabled i { opacity: 0.45; }
 .field select {
   max-width: 270px; text-overflow: ellipsis;
    appearance: none; -webkit-appearance: none; height: 40px; padding: 0 20px 0 12px; border: 0; border-radius: 8px; color: var(--soft); text-align-last: right; cursor: pointer;
@@ -225,13 +234,15 @@ h1 { font-size: 22px; font-weight: 500; line-height: 30px; }
 #eyes { --w: 88px; --h: 82px; --scale: 1; position: absolute; top: 0; right: 0; width: var(--w); height: var(--h); padding: 0; outline-offset: -6px; touch-action: none; }
 [data-view="idle"] #eyes { --w: 38px; --h: 60px; --scale: 0.667; }
 [data-view="idle"] .near #eyes { --w: 52px; }
-[data-view="think"] #eyes { --w: 84px; --h: 60px; --scale: 0.917; }
+[data-view="think"] #eyes, [data-view="nod"] #eyes { --w: 84px; --h: 60px; --scale: 0.917; }
 [data-view="menu"] #eyes { --w: 80px; --h: 60px; --scale: 0.833; }
 #eyes span { position: absolute; top: -24px; right: -24px; transform: translate(calc(var(--w) / -2), calc(var(--h) / 2)) scale(var(--scale)); transition: transform var(--move); will-change: transform; }
 #eyes svg { display: block; width: 48px; height: 48px; overflow: visible; fill: currentColor; transition: transform 220ms ease-out; will-change: transform; }
 /* While a question is being translated they look around. While the model for it is being loaded they are shut and breathe. */
 [data-view="think"] #eyes svg { animation: wander 2s ease-in-out infinite; }
 [data-view="think"] .asleep #eyes svg { animation: breathe 900ms ease-in-out infinite alternate; }
+[data-view="nod"] #eyes svg { animation: nod 1.5s ease-in-out; }
+@keyframes nod { 0%, 12%, 28%, 46%, 100% { translate: 0 0; } 20% { translate: 0 6px; } 36% { translate: 0 5px; } }
 @keyframes wander { 0%, 12%, 100% { translate: 0 0; } 30% { translate: 5px -2px; } 45%, 62% { translate: 11px 0; } 82% { translate: 5px 3px; } }
 @keyframes breathe { from { translate: 5px 3px; opacity: 0.35; } to { translate: 5px 1px; opacity: 1; } }
 #eyes .shut { display: none; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; }

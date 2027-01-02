@@ -13,7 +13,7 @@ mod translate;
 use agents::Computer;
 use favorites::{Favorite, Word};
 use local_model::{LocalModel, is_zonos, missing_server, voice_model};
-use question::Question;
+use question::{Action, Question};
 use serde_json::{Map, Value, json};
 use settings::Settings;
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -25,7 +25,7 @@ use tauri::async_runtime::{JoinHandle, spawn};
 use tauri::ipc::Response;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-use translate::{Endpoint, Failure, Practice, look_up, on_this_computer, practise, speak, translate};
+use translate::{Checked, Endpoint, Failure, Practice, check, look_up, on_this_computer, practise, speak, translate};
 
 const WINDOW_WIDTH: f64 = 540.0;
 
@@ -142,7 +142,10 @@ fn on_event(app: &AppHandle, event: Vec<u8>) {
     if state.heard.lock().unwrap().insert(question.agent) {
         let _ = app.emit("agents", ());
     }
-    let Some(text) = question::clean(&question.prompt, &settings.native) else { return };
+    let corrects = settings.correct && can_correct(&settings);
+    let Some((text, action)) = question::prepare(&question.prompt, &settings.native, &settings.target, corrects) else {
+        return;
+    };
     if let Some(id) = question.id {
         let mut seen = state.seen.lock().unwrap();
         if seen.contains(&id) {
@@ -156,11 +159,17 @@ fn on_event(app: &AppHandle, event: Vec<u8>) {
     // Only the newest question matters. An older one still being translated is dropped.
     state.cancel_job();
     let handle = app.clone();
-    let job = spawn(async move { answer(&handle, &settings, &text).await });
+    let job = spawn(async move { answer(&handle, &settings, &text, action).await });
     *state.job.lock().unwrap() = Some(job);
 }
 
-async fn answer(app: &AppHandle, settings: &Settings, text: &str) {
+/// Small models miss simple mistakes and explain them wrongly, so this is only for online services.
+fn can_correct(settings: &Settings) -> bool {
+    settings.engine == "api" && !on_this_computer(&settings.api_url)
+}
+
+/// Translates what the user said, or corrects it when they said it in the language they learn.
+async fn answer(app: &AppHandle, settings: &Settings, text: &str, action: Action) {
     let state = app.state::<App>();
     let started = Instant::now();
     // Somebody else holding the model means that it is just being loaded.
@@ -175,15 +184,35 @@ async fn answer(app: &AppHandle, settings: &Settings, text: &str) {
             if asleep {
                 let _ = app.emit("thinking", false);
             }
-            translate(&state.http, &endpoint, settings, text, &words_to_use(&endpoint, &settings.target)).await
+            let checked = match action {
+                Action::Correct => check(&state.http, &endpoint, settings, text).await,
+                Action::Translate => Ok(Checked::Native),
+            };
+            match checked {
+                Ok(Checked::Native) => {
+                    let words = words_to_use(&endpoint, &settings.target);
+                    let lines = translate(&state.http, &endpoint, settings, text, &words).await;
+                    lines.map(|lines| ("card", json!({"lines": lines})))
+                }
+                Ok(Checked::Wrong { better, note }) => {
+                    Ok(("card", json!({"lines": [better], "note": note, "corrected": true})))
+                }
+                Ok(Checked::Fine) => Ok(("fine", Value::Null)),
+                Ok(Checked::Other) => Ok(("nothing", Value::Null)),
+                Err(failure) => Err(failure),
+            }
         }
         Err(failure) => Err(failure),
     };
     match result {
-        Ok(lines) => {
+        Ok((event, mut card)) => {
             state.complained.store(false, Ordering::Relaxed);
-            eprintln!("sentences ready after {} ms", started.elapsed().as_millis());
-            let _ = app.emit("card", json!({"source": text, "lines": lines, "lang": settings.target}));
+            eprintln!("{event} ready after {} ms", started.elapsed().as_millis());
+            if event == "card" {
+                card["source"] = text.into();
+                card["lang"] = settings.target.as_str().into();
+            }
+            let _ = app.emit(event, card);
         }
         Err(failure) => {
             eprintln!("no sentences: {failure:?}");
@@ -226,6 +255,7 @@ fn get_settings(state: State<App>) -> Value {
         "voice": download::voice(&now.target).filter(|_| voice.is_none()).map(offer),
     });
     settings["missing_server"] = missing_server().into();
+    settings["can_correct"] = can_correct(&now).into();
     // true for a native voice, false for borrowed ones, null for none
     settings["native_voice"] = voice.map(|(_, native)| native).into();
     settings
@@ -262,10 +292,10 @@ fn merge(before: &Settings, patch: serde_json::Map<String, Value>) -> serde_json
 }
 
 #[tauri::command]
-fn change_settings(app: AppHandle, state: State<App>, patch: serde_json::Map<String, Value>) -> Result<(), String> {
+fn change_settings(app: AppHandle, state: State<App>, patch: serde_json::Map<String, Value>) -> Result<(), Failure> {
     let before = state.settings();
-    let after = merge(&before, patch).map_err(|error| error.to_string())?;
-    after.save().map_err(|error| error.to_string())?;
+    let after = merge(&before, patch).map_err(|_| Failure::NotSaved)?;
+    after.save().map_err(|_| Failure::NotSaved)?;
     if after.paused {
         state.cancel_job();
     }

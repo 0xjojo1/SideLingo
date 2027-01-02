@@ -10,6 +10,8 @@ pub struct Settings {
     pub target: String,
     pub ui: String,
     pub level: String,
+    /// Also look for mistakes in what the user writes in the language they learn.
+    pub correct: bool,
     pub speed: String,
     pub sound: bool,
     pub paused: bool,
@@ -41,6 +43,7 @@ impl Default for Settings {
             target: "en".into(),
             ui: "auto".into(),
             level: "natural".into(),
+            correct: false,
             speed: "normal".into(),
             sound: true,
             paused: false,
